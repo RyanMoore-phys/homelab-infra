@@ -2,7 +2,8 @@
 
 Every control has a test that would fail if the control broke, run from both
 sides where possible: the path that must work, and the path that must be
-refused. Last full run: 2026-11-22.
+refused. Each section is dated with its last run; the latest are alerting
+(2026-11-23/24) and backups (2026-11-24).
 
 ## Configuration matches the code
 
@@ -82,6 +83,28 @@ and 30 days of root logins) and the GitHub API.
 | ntfy's own build after the fix | `apt-cache policy ntfy`; `ps`; `ntfy user list`, `ntfy token list` | 2.38.1 from ntfy's repository, running as `ntfy`; the three logins and one token per service account kept; user database migrated (schema 6 → 11); databases backed up first to `/var/backups/ntfy-20261124/` |
 | A machine stops answering, after the fix | node2's exporter stopped 03:08:29, started 03:14:58 UTC | ExporterDown at ntfy 03:14:32 as "🚨 Alert: ExporterDown" with instance, severity, summary and description on their own lines; "✅ Resolved: ExporterDown" 03:19:32; 0 failed deliveries |
 | Drift after the fix | check mode, all four machines | `changed=0` on 4/4 |
+
+### Backups, 2026-11-24
+
+| Control | Test | Result |
+|---|---|---|
+| Servers on the lab address only | `ss -tlnp` on node1 and node2 | rest-server listening on the lab address, port 8000, on both |
+| Secrets stay where they are made | file owners and modes on the servers and clients | login passwords root 600 and repository passwords root:restic-rest-server 640 on the servers; client settings and passwords root 600; none in the repository or inventory |
+| Each machine reaches its own repositories | `homelab-restic <server> snapshots` on all four | 6/6 pairs answered |
+| A login reaches only its own repository | from node2, with node2's login, against node1's server | own repository 200; no login or a wrong password 401; main's repository 401 |
+| Append-only | `DELETE` of a data file and of a key file in node2's own repository, with node2's login (names that do not exist: a server that is not append-only answers 404) | 403 and 403; the repository still readable |
+| First backups | `homelab-backup` on all four, by hand, 09:51 UTC | exit 0 on 6/6. Gateway: 298,893 files, 60.5 GiB in the snapshot, 16.7 min to node1 and 10.5 min to node2, load average under 1 throughout. node0: 13,996 files to each server in 6.3 and 3.1 min. node1: 1,735 files; node2: 8,613 files. On disk: the gateway's 39.6 GB, node0's 4.8 GB, node2's 2.4 GB, node1's 0.7 GB |
+| Gateway memory during the first backup | systemd's memory peak for the unit; `free`; kernel log | 11 GB peak, which was file cache from reading 60 GB once (13 GiB still available, no OOM kill); nightly runs read only what changed |
+| Exclusions | `restic ls latest` of the gateway's snapshot | no caches, Ollama models, `__pycache__`, Gradle caches or shader cache; the two venvs only as their directory and `pyvenv.cfg` |
+| Live databases | node1's backup | four SQLite copies made with the online backup API and passing `quick_check`; exit 0 |
+| Weekly prune and check | `homelab-backup-prune` on node1, by hand | prune and check exit 0 for all three repositories |
+| Monthly data check | `homelab-backup-verify` on node2, by hand | node1's and node0's twelfths read clean. **The gateway's failed once:** one 16.9 MB pack read back with a different hash and two blobs that did not decrypt. The file on disk was intact (its SHA-256 matched its name twice, re-read from disk), the kernel log showed no disk or memory error, and two re-runs on the same packs found no errors: a transient read error on node2, most likely its memory (a 2011 Mac mini without ECC). `BackupMaintenanceFailed` fired as designed |
+| Every stored byte on node2 | `restic check --read-data` of all three repositories | no errors: the gateway's 40 GB in 14.6 min (the pack that failed above included), node0's in 105 s, node1's in 21 s |
+| The failed check reaches the phone, and clears | the alert from the failed data check; `homelab-backup-verify` run again | "🚨 Alert: BackupMaintenanceFailed" at 10:36:32 UTC; the re-run passed all four steps; "✅ Resolved" at 10:41:32 |
+| Full restore | the same run: node0's latest snapshot restored in full by node2 with `--verify` | exit 0; 13,996 files (the count the backup read), 10.9 GB, 5.1 min; the restore folder removed after |
+| Metrics and alerts | Prometheus query; rule health | backup metrics from all four machines and both servers; 19 rules, all healthy |
+| Script templates | `make scripts` with the original `${#list[@]}` put back in a copy | the check fails on it ("Missing end of comment tag") |
+| Drift | check mode, all four machines, after the apply | `changed=0` on 4/4 |
 
 ## Access
 

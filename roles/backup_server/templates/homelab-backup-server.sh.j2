@@ -1,0 +1,177 @@
+#!/bin/bash
+# Managed by Ansible (backup_server role).
+#
+#   homelab-backup-server prune    weekly: forget old snapshots and prune each
+#                                  repository, then check its structure
+#   homelab-backup-server verify   monthly: read a twelfth of each repository's
+#                                  data (a different twelfth each month), then
+#                                  restore one client's latest snapshot in full
+#                                  and verify every file (a different client
+#                                  each month)
+#   homelab-backup-server render   only rebuild the metrics file
+#
+# Restic runs as the rest-server's account, so every file in a repository
+# keeps one owner; the script itself runs as root to publish metrics. Each
+# task's result is kept in a state directory and the metrics are rebuilt from
+# it, so a task that runs monthly does not erase what the weekly one reported.
+set -uo pipefail
+
+dir={{ backup_server_dir }}
+secrets={{ backup_server_secrets_dir }}
+user={{ backup_server_user }}
+restore_dir={{ backup_server_restore_dir }}
+margin=$(( {{ backup_server_restore_margin_gb }} * 1024 * 1024 * 1024 ))
+state=/var/lib/homelab-backup-server
+metrics="{{ node_exporter_textfile_dir }}/homelab_backup_server.prom"
+failed=0
+
+# Clients whose repository exists here.
+clients() {
+  local f c
+  for f in "$secrets"/*.repo-password; do
+    [ -e "$f" ] || continue
+    c=$(basename "$f" .repo-password)
+    [ -f "$dir/$c/config" ] && echo "$c"
+  done
+}
+
+# restic on one client's repository, as the service account, at the lowest
+# CPU and disk priority.
+r() {
+  local c=$1
+  shift
+  nice -n 19 ionice -c3 runuser -u "$user" -- \
+    env RESTIC_REPOSITORY="$dir/$c" RESTIC_PASSWORD_FILE="$secrets/$c.repo-password" \
+    restic --no-cache "$@"
+}
+
+# record TASK CLIENT EXIT_CODE START
+record() {
+  local task=$1 c=$2 rc=$3 start=$4 now
+  now=$(date +%s)
+  echo "$start" > "$state/$task.$c.last_run"
+  echo "$rc" > "$state/$task.$c.exit_code"
+  echo $((now - start)) > "$state/$task.$c.duration"
+  if [ "$rc" -eq 0 ]; then
+    echo "$now" > "$state/$task.$c.last_success"
+  else
+    failed=1
+  fi
+  logger -t homelab-backup-server "$task $c: exit code $rc after $((now - start)) s"
+}
+
+prune() {
+  local c start
+  for c in $(clients); do
+    start=$(date +%s)
+    r "$c" forget --group-by host \
+      --keep-daily {{ backup_server_keep_daily }} \
+      --keep-weekly {{ backup_server_keep_weekly }} \
+      --keep-monthly {{ backup_server_keep_monthly }} --prune
+    record prune "$c" $? "$start"
+    start=$(date +%s)
+    r "$c" check
+    record check "$c" $? "$start"
+  done
+}
+
+# Restore the client's latest snapshot in full with --verify: restic reads back
+# every restored file and compares it with the hashes it recorded when it read
+# the original at backup time. Exit codes of our own: 21 nothing restored,
+# 28 not enough free space to try.
+restore_test() {
+  local c=$1 start need avail rc files bytes
+  start=$(date +%s)
+  rm -rf "$restore_dir"
+  install -d -o "$user" -g "$user" -m 0700 "$restore_dir"
+  need=$(r "$c" stats latest --mode restore-size --json |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["total_size"])')
+  if [ -z "$need" ]; then
+    record restore_test "$c" 1 "$start"
+    return
+  fi
+  avail=$(df --output=avail -B1 "$restore_dir" | tail -n 1)
+  if [ $((avail - need)) -lt "$margin" ]; then
+    logger -t homelab-backup-server "restore test $c: needs $need bytes, $avail free; not started"
+    record restore_test "$c" 28 "$start"
+    return
+  fi
+  r "$c" restore latest --target "$restore_dir/$c" --verify
+  rc=$?
+  files=$(find "$restore_dir/$c" -type f 2>/dev/null | wc -l)
+  bytes=$(du -sb "$restore_dir/$c" 2>/dev/null | cut -f1)
+  if [ "$rc" -eq 0 ] && [ "$files" -eq 0 ]; then
+    rc=21
+  fi
+  echo "$files" > "$state/restore_test.$c.files"
+  echo "${bytes:-0}" > "$state/restore_test.$c.bytes"
+  rm -rf "$restore_dir"
+  record restore_test "$c" "$rc" "$start"
+}
+
+verify() {
+  local c start month list n
+  month=$(date +%-m)
+  for c in $(clients); do
+    start=$(date +%s)
+    r "$c" check --read-data-subset="$month/12"
+    record check_data "$c" $? "$start"
+  done
+  # (No array length here: its syntax opens a comment in the Jinja template.)
+  list=$(clients)
+  n=$(printf '%s\n' "$list" | grep -c .)
+  if [ "$n" -gt 0 ]; then
+    restore_test "$(printf '%s\n' "$list" | sed -n "$(( ($(date +%Y) * 12 + month) % n + 1 ))p")"
+  fi
+}
+
+render() {
+  local tmp spec suffix name help f base task c
+  tmp=$(mktemp "$(dirname "$metrics")/.homelab_backup_server.XXXXXX") || return 1
+  {
+    echo "# HELP homelab_backup_server_configured_timestamp_seconds When this machine started keeping backups (Unix time)."
+    echo "# TYPE homelab_backup_server_configured_timestamp_seconds gauge"
+    echo "homelab_backup_server_configured_timestamp_seconds $(stat -c %Y "$state/configured" 2>/dev/null || echo 0)"
+    for spec in \
+      "last_run|homelab_backup_task_last_run_timestamp_seconds|When the task last started (Unix time)." \
+      "last_success|homelab_backup_task_last_success_timestamp_seconds|When the task last succeeded (Unix time)." \
+      "exit_code|homelab_backup_task_last_exit_code|Exit code of the task's last run (0: success)." \
+      "duration|homelab_backup_task_last_duration_seconds|How long the task's last run took." \
+      "files|homelab_backup_restore_test_files|Files restored by the last restore test." \
+      "bytes|homelab_backup_restore_test_bytes|Bytes restored by the last restore test."; do
+      IFS='|' read -r suffix name help <<< "$spec"
+      echo "# HELP $name $help"
+      echo "# TYPE $name gauge"
+      for f in "$state"/*."$suffix"; do
+        [ -e "$f" ] || continue
+        base=$(basename "$f" ".$suffix")
+        task=${base%%.*}
+        c=${base#*.}
+        case $suffix in
+          files | bytes) echo "$name{client=\"$c\"} $(cat "$f")" ;;
+          *) echo "$name{task=\"$task\",client=\"$c\"} $(cat "$f")" ;;
+        esac
+      done
+    done
+    echo "# HELP homelab_backup_repo_bytes Size of each client's repository on this machine."
+    echo "# TYPE homelab_backup_repo_bytes gauge"
+    for c in $(clients); do
+      echo "homelab_backup_repo_bytes{client=\"$c\"} $(du -sb "$dir/$c" | cut -f1)"
+    done
+  } > "$tmp"
+  chmod 0644 "$tmp"
+  mv "$tmp" "$metrics"
+}
+
+mkdir -p "$state"
+case "${1:-}" in
+  prune) prune ;;
+  verify) verify ;;
+  render) ;;
+  *)
+    echo "usage: $0 prune|verify|render" >&2
+    exit 2
+    ;;
+esac
+render
+exit "$failed"

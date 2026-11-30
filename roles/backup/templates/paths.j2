@@ -1,0 +1,8 @@
+# Managed by Ansible (backup role). What this machine backs up (restic --files-from).
+{% for p in backup_existing_paths %}
+{{ p }}
+{% endfor %}
+{% if backup_sqlite | length > 0 %}
+# Consistent copies of the live databases, made just before each backup
+{{ backup_state_dir }}/sqlite
+{% endif %}

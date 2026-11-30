@@ -1,0 +1,7 @@
+# Managed by Ansible (backup_server role). Read by restic-rest-server.service.
+# On the lab address only. Append-only: a client can add to its repository
+# but not delete or change anything (pruning runs on this machine instead).
+# Private repositories: each login reaches only the repository of its name.
+LISTEN={{ backup_server_listen }}
+BACKUP_DIR={{ backup_server_dir }}
+ARGS="--htpasswd-file {{ backup_server_htpasswd }} --append-only --private-repos"

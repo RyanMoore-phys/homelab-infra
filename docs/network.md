@@ -47,7 +47,7 @@ flowchart TD
     spoof -->|"yes"| spoofd["DROP · anti-spoofing"]
     spoof -->|"no"| est1{"ufw-before-input:<br/>ESTABLISHED,<br/>RELATED?"}
     est1 -->|"yes"| ok1["ACCEPT"]
-    est1 -->|"no"| usr1{"ufw-user-input on lan_if:<br/>22, 53, 9100, 9835 from lab_cidr<br/>6818 from the Slurm controller?"}
+    est1 -->|"no"| usr1{"ufw-user-input on lan_if:<br/>22, 53, 9100, 9835 from lab_cidr<br/>6818 from the Slurm controller<br/>2586 from node1 (Alertmanager)?"}
     usr1 -->|"yes"| ok1
     usr1 -->|"no"| drop1["DROP · default incoming"]
 
@@ -115,3 +115,4 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | node1 | 3000, 8080/tcp | Grafana, wiki (lab address) | yes | via gateway | no |
 | node1 | 9090/tcp | Prometheus | **localhost only** | no | no |
 | node1 | 9093/tcp | Alertmanager | **not published** (the monitoring Compose network only) | no | no |
+| node1, node2 | 8000/tcp | restic rest-server (append-only; each machine's login reaches only its own repository) | yes (lab address only) | via gateway | no |

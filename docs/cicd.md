@@ -17,7 +17,7 @@ sequenceDiagram
     Note over Dev,Hosted: ci.yml · every push and pull request, forks included
     Dev->>GH: push / open pull request
     GH->>Hosted: run ci.yml with a read-only token
-    Hosted->>Hosted: gitleaks (full history) · private-data guard · workflow guard<br/>shellcheck · yamllint · ansible-lint · syntax check
+    Hosted->>Hosted: gitleaks (full history) · private-data guard · workflow guard<br/>shellcheck · yamllint · ansible-lint · syntax check<br/>role script templates rendered + shellcheck · alert rule tests (promtool)
     Hosted-->>GH: status checks
     opt a pull request adds its own workflow that targets the self-hosted runner
     GH->>Runner: that job

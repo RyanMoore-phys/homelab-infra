@@ -1,0 +1,10 @@
+# Managed by Ansible (backup_server role).
+[Unit]
+Description=Prune and check the backup repositories
+After=restic-rest-server.service
+
+[Service]
+Type=oneshot
+# One maintenance task at a time: prune and the monthly verify both lock the
+# repositories, and the second would otherwise fail if the first ran long.
+ExecStart=/usr/bin/flock /run/homelab-backup-server.lock /usr/local/sbin/homelab-backup-server prune

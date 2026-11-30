@@ -106,6 +106,17 @@ fixed the same day:
 | `get_url` reported a change in every check-mode run for a key file that was already in place (ansible-core 2.21 fetches it again and, in check mode, compares against nothing) | A drift check that never reads `changed=0` hides real drift | The key file's SHA-256 is pinned; an existing, matching key is not fetched at all |
 | The owner's ntfy login had no password, so the phone app reported "not authorized to read this topic" | No alerts on the phone, with the server working | Runbook: the login is made and its password typed by the owner (`ntfy user add`), with read access to the alert topic only |
 
+## 2026-11-24: backups
+
+| Finding | Risk | Fix |
+|---|---|---|
+| Nothing was backed up: the training runs, the research notebooks, the shared simulation data, the dashboards and their databases each existed once | One failed disk, mistake or compromised machine loses them for good | Nightly restic backups of every machine to append-only, private repositories on two other machines, restores tested monthly ([ADR-0010](../decisions/0010-backups-inside-the-lab.md)) |
+| The planned list of what to back up was written from memory | Data left off the list is lost with its machine | Every home folder was measured: research notebooks on node0 were added, and 191 GB of downloadable archives on node1 left out |
+| A Bash array length, `${#list[@]}`, opens a comment in Jinja | The server role's script would have failed only when deployed | Every shell-script template in the roles is rendered and shellchecked in CI (`make scripts`) |
+| A systemd service has no `$HOME`, so restic ran without its cache | Every nightly run reads each repository's whole index from the server again | Both scripts set `RESTIC_CACHE_DIR=/var/cache/restic` |
+| node2's first data check read one pack of the gateway's repository wrong (a different hash, two blobs that did not decrypt), although the file on disk was intact and two re-runs were clean | A repository server whose memory makes errors can also store data wrong after the upload check; restores could then fail when they are needed | Recorded as transient; the monthly data checks and restore tests will catch a repeat; a memory test of node2 is recommended (owner) |
+| The "data added" metric used restic's size before compression | Repository growth read 1.4 to 3.6 times larger than it was | It uses `data_added_packed`, what the repository actually grew by |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
@@ -125,3 +136,8 @@ fixed the same day:
    ESM, often years older, unless that repository is pinned higher.
 9. **`get_url` reports a change in check mode** for a file already in place,
    unless it is given the file's checksum.
+10. **Jinja reads `{#` as a comment**, also inside a shell script:
+    `${#array[@]}` breaks the template. Render templates in CI, not only on
+    the machines.
+11. **A systemd service has no `$HOME`.** Tools that keep a cache or config
+    there (restic, pip, git) need it set explicitly.

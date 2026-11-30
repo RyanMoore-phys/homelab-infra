@@ -139,3 +139,82 @@ groups:
         annotations:
           summary: "The GPU on {{ $labels.instance }} has been above 85 °C for 10 minutes"
           description: "Currently {{ $value }} °C."
+
+      # Backups (ADR-0010). Each machine reports per repository server it backs
+      # up to ("repo"); each repository server reports its maintenance per
+      # client ("task", "client").
+      - alert: BackupFailed
+        expr: homelab_backup_last_exit_code != 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}'s last backup to {{ $labels.repo }} failed (exit code {{ $value }})"
+          description: >-
+            3: some files could not be read; 10: no repository; 11: locked; 12: wrong password; 20:
+            a live database could not be copied. See journalctl -u homelab-backup on the machine.
+
+      # Counted from setup until the first success.
+      - alert: BackupMissed
+        expr: >-
+          time() - (
+            max by (instance, repo) (homelab_backup_last_success_timestamp_seconds)
+            or max by (instance, repo) (homelab_backup_configured_timestamp_seconds)
+          ) > 36 * 3600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has had no successful backup to {{ $labels.repo }} for 36 hours"
+          description: "The nightly backup did not run, or did not succeed."
+
+      # A machine added to the lab without the backup role.
+      - alert: BackupNotSetUp
+        expr: >-
+          max by (instance) (up{job="node"}) == 1
+          unless on (instance) max by (instance) (homelab_backup_configured_timestamp_seconds)
+        for: 1d
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} is not backed up"
+          description: "This machine reports no backup repository. Deploy the backup role to it."
+
+      - alert: BackupMaintenanceFailed
+        expr: homelab_backup_task_last_exit_code != 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.task }} of {{ $labels.client }}'s repository on {{ $labels.instance }} failed (exit code {{ $value }})"
+          description: >-
+            prune and check run weekly, check_data and restore_test monthly. restore_test 21:
+            nothing restored; 28: not enough free disk to try. See journalctl -u
+            homelab-backup-prune or -verify on the server.
+
+      # Counted from setup until the first test passes.
+      - alert: RestoreTestOverdue
+        expr: >-
+          time() - (
+            max by (instance) (homelab_backup_task_last_success_timestamp_seconds{task="restore_test"})
+            or max by (instance) (homelab_backup_server_configured_timestamp_seconds)
+          ) > 35 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} has not passed a restore test in 35 days"
+          description: "The monthly full restore (first Sunday) did not run or did not pass. Backups never restored are not known to work."
+
+      - alert: RepositoryCheckOverdue
+        expr: >-
+          time() - (
+            min by (instance) (homelab_backup_task_last_success_timestamp_seconds{task="check"})
+            or max by (instance) (homelab_backup_server_configured_timestamp_seconds)
+          ) > 8 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "A repository on {{ $labels.instance }} has not passed its weekly check in 8 days"
+          description: "The Sunday prune and check did not run, or a repository's check keeps failing."

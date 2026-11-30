@@ -82,7 +82,7 @@ phone, and has no other machine to run monitoring on.
   watchdog are down with it, and the lab also loses its route to the
   internet. Nothing in the lab can report that. The owner notices because the
   tailnet path stops answering.
-* **Things that cannot alert yet:**
-  * the backup alerts, until phase 4 publishes backup metrics;
-  * the gateway's own reboot: `RebootOverdue` fires there after 8 days, by
-    design, because the owner reboots it.
+* **The gateway's own reboot is the owner's.** `RebootOverdue` fires there
+  after 8 days, by design, because nothing reboots the gateway automatically.
+  The backup alerts were added with the backups
+  ([ADR-0010](0010-backups-inside-the-lab.md)).

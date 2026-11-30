@@ -1,0 +1,40 @@
+# Backup repository server (ADR-0010). It keeps one restic repository per
+# client machine, served by Ubuntu's rest-server package in append-only mode
+# with private repositories: a client can add snapshots to its own repository,
+# but cannot delete or change them, or reach any other machine's.
+backup_server_dir: /srv/restic
+# The port and the secrets directory are shared with the clients:
+# playbooks/group_vars/all.yml.
+backup_server_listen: "{{ lab_ip }}:{{ backup_server_port }}"
+# The package's own account. The server-side jobs (prune, check, restore test)
+# run as it too, so every file in a repository keeps one owner.
+backup_server_user: restic-rest-server
+backup_server_htpasswd: /etc/restic-rest-server/users.htpasswd
+
+# Each client's secrets are made here, once, in backup_server_secrets_dir,
+# and kept nowhere else (not in the repository, not in the inventory):
+#   <client>.rest-password  the client's login to this server (root only)
+#   <client>.repo-password  its repository's encryption password (also
+#                           readable by the service account, which prunes)
+# The client copies both at deploy time; the owner keeps a copy outside the
+# lab (runbook backup-restore.md).
+
+# Whose backups this server keeps: every other machine.
+backup_server_clients: "{{ groups['all'] | difference([inventory_hostname]) | sort }}"
+
+# Kept after each weekly prune.
+backup_server_keep_daily: 7
+backup_server_keep_weekly: 4
+backup_server_keep_monthly: 6
+
+# Weekly: forget and prune, then check each repository's structure. After the
+# nightly backups (01:30-02:30 UTC) and the Sunday drained reboots (about 05:00).
+backup_server_prune_when: "Sun *-*-* 12:00:00"
+# Monthly, first Sunday: read a twelfth of every repository's data (a
+# different twelfth each month, so all of it once a year), then restore one
+# client's latest snapshot in full and verify every file (a different client
+# each month).
+backup_server_verify_when: "Sun *-*-01..07 14:00:00"
+backup_server_restore_dir: /var/tmp/homelab-restore-test
+# The restore test does not start unless this much disk would be left free.
+backup_server_restore_margin_gb: 20

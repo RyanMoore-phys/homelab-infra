@@ -51,5 +51,7 @@ jobs:
         run: make lint
       - name: Syntax check against the example inventory
         run: make syntax
+      - name: Shell-script templates render and pass shellcheck
+        run: make scripts
       - name: Alert rules' unit tests (promtool)
         run: make rules

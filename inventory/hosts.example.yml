@@ -14,6 +14,7 @@ all:
     router:
       hosts:
         gateway:
+          backup_paths: [/workspace]        # backed up beyond /etc, /root and the admin's home (ADR-0010)
           ansible_host: gateway         # its Tailscale MagicDNS name (the entry point)
           lab_ip: 192.0.2.1
           lan_if: eth1
@@ -68,12 +69,20 @@ all:
         # already has password-free sudo for it
         sudo_nopasswd_users: [admin]
       hosts:
-        node0: {lab_ip: 192.0.2.11, lan_if: eth0}
+        node0:
+          lab_ip: 192.0.2.11
+          lan_if: eth0
+          backup_paths: [/srv/data, /var/spool/slurmctld]   # the NFS share, the Slurm controller's state
         # The runner container on the runner host reaches that host from its Docker
         # bridge address, not the lab address: also accept the host's Docker networks
         # there (Docker's default pool). Off that host no TCP handshake can complete
         # from them. 198.51.100.0/24 stands in for that range here.
         node1:
+          # A Docker volume to back up, a pattern never to back up, and a live
+          # SQLite database copied consistently first (its original is excluded)
+          backup_paths: [/var/lib/docker/volumes/monitor_grafana_data/_data]
+          backup_excludes: ["*.zim"]
+          backup_sqlite: [/var/lib/docker/volumes/monitor_grafana_data/_data/grafana.db]
           lab_ip: 192.0.2.12
           lan_if: eth0
           ci_runner_from: ["192.0.2.12", "198.51.100.0/24"]
@@ -82,6 +91,7 @@ all:
           firewall_rules:
             - {port: "9100", proto: tcp, from: "198.51.100.0/24", comment: "Prometheus container scrapes the local exporter"}
         node2:
+          backup_excludes: ["/home/{{ ansible_user }}/mirror"]
           lab_ip: 192.0.2.13
           lan_if: eth0
           # Rules to retire, exactly as `ufw show added` prints them (without "ufw ")
@@ -94,6 +104,11 @@ all:
       # Runs Prometheus; receives the scrape targets generated from this inventory
       hosts:
         node1: {}
+    backup_servers:
+      # Each keeps a restic repository for every other machine (ADR-0010)
+      hosts:
+        node1: {}
+        node2: {}
     nfs_server:
       hosts:
         node0:

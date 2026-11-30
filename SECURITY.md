@@ -16,6 +16,11 @@ They live in a gitignored `inventory/hosts.yml` on the owner's machine and,
 for CI, in a folder on the runner host that is mounted read-only into the
 runner. Nothing private is stored in GitHub.
 
+Service secrets are not in the inventory either: the ntfy tokens and the
+backup logins and repository passwords are generated on the machine that
+issues them, kept root-only there, and copied by Ansible to the machine that
+uses them without being logged.
+
 ## Checks that keep it that way
 
 * `scripts/check-private-data.sh`: private and Tailscale addresses, tailnet

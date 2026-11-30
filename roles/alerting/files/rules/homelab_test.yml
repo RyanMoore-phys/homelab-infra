@@ -225,3 +225,143 @@ tests:
             exp_annotations:
               summary: "The GPU on main:9835 has been above 85 °C for 10 minutes"
               description: "Currently 90 °C."
+
+  - name: a failed backup, beside one that succeeded
+    interval: 1m
+    input_series:
+      - series: 'homelab_backup_last_exit_code{instance="main:9100", job="node", repo="node2"}'
+        values: '3x20'
+      - series: 'homelab_backup_last_exit_code{instance="main:9100", job="node", repo="node1"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "main:9100", job: node, repo: node2}
+            exp_annotations:
+              summary: "main:9100's last backup to node2 failed (exit code 3)"
+              description: >-
+                3: some files could not be read; 10: no repository; 11: locked; 12: wrong password;
+                20: a live database could not be copied. See journalctl -u homelab-backup on the
+                machine.
+
+  - name: backups missed for 36 hours, counted from setup when there was never a success
+    interval: 5m
+    input_series:
+      # succeeded once, at 1 h, then never again
+      - series: 'homelab_backup_configured_timestamp_seconds{instance="node2:9100", job="node", repo="node1"}'
+        values: '0x500'
+      - series: 'homelab_backup_last_success_timestamp_seconds{instance="node2:9100", job="node", repo="node1"}'
+        values: '3600x500'
+      # never succeeded since setup at 0
+      - series: 'homelab_backup_configured_timestamp_seconds{instance="skybot:9100", job="node", repo="node2"}'
+        values: '0x500'
+      # succeeds every time
+      - series: 'homelab_backup_configured_timestamp_seconds{instance="main:9100", job="node", repo="node1"}'
+        values: '0x500'
+      - series: 'homelab_backup_last_success_timestamp_seconds{instance="main:9100", job="node", repo="node1"}'
+        values: '0+300x500'
+    alert_rule_test:
+      - eval_time: 36h30m
+        alertname: BackupMissed
+        exp_alerts: []
+      - eval_time: 39h
+        alertname: BackupMissed
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "node2:9100", repo: node1}
+            exp_annotations:
+              summary: "node2:9100 has had no successful backup to node1 for 36 hours"
+              description: "The nightly backup did not run, or did not succeed."
+          - exp_labels: {severity: warning, instance: "skybot:9100", repo: node2}
+            exp_annotations:
+              summary: "skybot:9100 has had no successful backup to node2 for 36 hours"
+              description: "The nightly backup did not run, or did not succeed."
+
+  - name: a machine without the backup role
+    interval: 1m
+    input_series:
+      - series: 'up{job="node", instance="node1:9100"}'
+        values: '1x1600'
+      - series: 'up{job="node", instance="main:9100"}'
+        values: '1x1600'
+      - series: 'homelab_backup_configured_timestamp_seconds{instance="main:9100", job="node", repo="node1"}'
+        values: '0x1600'
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: BackupNotSetUp
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: BackupNotSetUp
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "node1:9100"}
+            exp_annotations:
+              summary: "node1:9100 is not backed up"
+              description: "This machine reports no backup repository. Deploy the backup role to it."
+
+  - name: a restore test that could not start
+    interval: 1m
+    input_series:
+      - series: 'homelab_backup_task_last_exit_code{instance="node2:9100", job="node", task="restore_test", client="main"}'
+        values: '28x20'
+      - series: 'homelab_backup_task_last_exit_code{instance="node2:9100", job="node", task="prune", client="main"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupMaintenanceFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "node2:9100", job: node, task: restore_test, client: main}
+            exp_annotations:
+              summary: "restore_test of main's repository on node2:9100 failed (exit code 28)"
+              description: >-
+                prune and check run weekly, check_data and restore_test monthly. restore_test 21:
+                nothing restored; 28: not enough free disk to try. See journalctl -u
+                homelab-backup-prune or -verify on the server.
+
+  - name: no restore test passed in 35 days, counted from setup
+    interval: 5m
+    input_series:
+      - series: 'homelab_backup_server_configured_timestamp_seconds{instance="node1:9100", job="node"}'
+        values: '0x10500'
+      - series: 'homelab_backup_server_configured_timestamp_seconds{instance="node2:9100", job="node"}'
+        values: '0x10500'
+      - series: 'homelab_backup_task_last_success_timestamp_seconds{instance="node2:9100", job="node", task="restore_test", client="main"}'
+        values: '0+300x10500'
+    alert_rule_test:
+      - eval_time: 34d
+        alertname: RestoreTestOverdue
+        exp_alerts: []
+      - eval_time: 36d
+        alertname: RestoreTestOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "node1:9100"}
+            exp_annotations:
+              summary: "node1:9100 has not passed a restore test in 35 days"
+              description: "The monthly full restore (first Sunday) did not run or did not pass. Backups never restored are not known to work."
+
+  - name: one repository's weekly check stuck for 8 days
+    interval: 5m
+    input_series:
+      - series: 'homelab_backup_server_configured_timestamp_seconds{instance="node1:9100", job="node"}'
+        values: '0x2700'
+      - series: 'homelab_backup_task_last_success_timestamp_seconds{instance="node1:9100", job="node", task="check", client="main"}'
+        values: '0+300x2700'
+      - series: 'homelab_backup_task_last_success_timestamp_seconds{instance="node1:9100", job="node", task="check", client="node2"}'
+        values: '3600x2700'
+      - series: 'homelab_backup_server_configured_timestamp_seconds{instance="node2:9100", job="node"}'
+        values: '0x2700'
+      - series: 'homelab_backup_task_last_success_timestamp_seconds{instance="node2:9100", job="node", task="check", client="main"}'
+        values: '0+300x2700'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: RepositoryCheckOverdue
+        exp_alerts: []
+      - eval_time: 9d
+        alertname: RepositoryCheckOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "node1:9100"}
+            exp_annotations:
+              summary: "A repository on node1:9100 has not passed its weekly check in 8 days"
+              description: "The Sunday prune and check did not run, or a repository's check keeps failing."

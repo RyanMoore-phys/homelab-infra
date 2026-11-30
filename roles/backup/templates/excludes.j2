@@ -1,0 +1,15 @@
+# Managed by Ansible (backup role). Never backed up (restic --exclude-file).
+# Virtual environments, conda installations and CACHEDIR.TAG directories are
+# skipped by homelab-backup's own options.
+{% for e in backup_excludes_common + backup_excludes %}
+{{ e }}
+{% endfor %}
+{% if backup_sqlite | length > 0 %}
+# Live databases: their consistent copies are backed up instead
+{% for db in backup_sqlite %}
+{{ db }}
+{{ db }}-wal
+{{ db }}-shm
+{{ db }}-journal
+{% endfor %}
+{% endif %}

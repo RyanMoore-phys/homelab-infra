@@ -1,0 +1,165 @@
+- name: Install restic
+  ansible.builtin.apt:
+    name: restic
+    state: present
+
+- name: Make the backup directories (root only)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ backup_conf_dir }}"
+    - "{{ backup_state_dir }}"
+    - "{{ backup_state_dir }}/sqlite"
+    - "{{ backup_cache_dir }}"
+
+# 1. What to back up. Only paths that exist are listed: restic treats a
+#    missing one as an error.
+- name: Look for each path to back up
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: "{{ backup_paths_common + backup_paths }}"
+  register: backup_path_stats
+
+- name: Write what to back up
+  ansible.builtin.template:
+    src: paths.j2
+    dest: "{{ backup_conf_dir }}/paths"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    backup_existing_paths: "{{ backup_path_stats.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+
+- name: Write what never to back up
+  ansible.builtin.template:
+    src: excludes.j2
+    dest: "{{ backup_conf_dir }}/excludes"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Write the live databases to copy first
+  ansible.builtin.template:
+    src: sqlite.list.j2
+    dest: "{{ backup_conf_dir }}/sqlite.list"
+    owner: root
+    group: root
+    mode: "0600"
+
+# 2. This machine's login and repository password on each server. They are
+#    made on the server (backup_server role) and pass from its root-only files
+#    to this machine's, through the memory of the machine running Ansible,
+#    without being logged.
+- name: Read this machine's login on each repository server
+  ansible.builtin.slurp:
+    src: "{{ backup_server_secrets_dir }}/{{ inventory_hostname }}.rest-password"
+  delegate_to: "{{ item }}"
+  loop: "{{ backup_repos }}"
+  register: backup_rest_passwords
+  failed_when: false
+  no_log: true
+
+- name: Read this machine's repository password on each repository server
+  ansible.builtin.slurp:
+    src: "{{ backup_server_secrets_dir }}/{{ inventory_hostname }}.repo-password"
+  delegate_to: "{{ item }}"
+  loop: "{{ backup_repos }}"
+  register: backup_repo_passwords
+  failed_when: false
+  no_log: true
+
+# In check mode before the first apply the servers have not made them yet.
+- name: Stop if a repository server has no secrets for this machine
+  ansible.builtin.assert:
+    that: item.content is defined
+    fail_msg: "{{ item.item }} has no backup secrets for {{ inventory_hostname }}: apply the backup_server role there first"
+    quiet: true
+  loop: "{{ backup_rest_passwords.results + backup_repo_passwords.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+
+- name: Keep each repository's password root-only here
+  ansible.builtin.copy:
+    dest: "{{ backup_conf_dir }}/{{ item.item }}.password"
+    content: "{{ item.content | b64decode }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ backup_repo_passwords.results }}"
+  when: item.content is defined
+  no_log: true
+  notify: Publish the backup metrics
+
+- name: Write each repository's settings, with this machine's login
+  ansible.builtin.copy:
+    dest: "{{ backup_conf_dir }}/{{ item.0.item }}.env"
+    content: |
+      # Managed by Ansible (backup role). Root only: it holds this machine's login.
+      RESTIC_REPOSITORY=rest:http://{{ hostvars[item.0.item].lab_ip }}:{{ backup_server_port }}/{{ inventory_hostname }}/
+      RESTIC_REST_USERNAME={{ inventory_hostname }}
+      RESTIC_REST_PASSWORD={{ item.0.content | b64decode | trim }}
+      RESTIC_PASSWORD_FILE={{ backup_conf_dir }}/{{ item.0.item }}.password
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ backup_rest_passwords.results | zip(backup_repo_passwords.results) | list }}"
+  when: item.0.content is defined
+  no_log: true
+  notify: Publish the backup metrics
+
+# A server taken out of backup_servers stops being used here.
+- name: Find the repository settings on this machine
+  ansible.builtin.find:
+    paths: "{{ backup_conf_dir }}"
+    patterns: ["*.env", "*.password"]
+  register: backup_conf_files
+
+- name: Remove the settings of servers no longer listed
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ backup_conf_files.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when: (item.path | basename | regex_replace('\.(env|password)$', '')) not in backup_repos
+  notify: Publish the backup metrics
+
+# 3. The scripts and the nightly timer.
+- name: Write the backup scripts
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - homelab-backup
+    - homelab-backup-sqlite
+    - homelab-restic
+
+- name: Install the nightly backup units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - homelab-backup.service
+    - homelab-backup.timer
+  register: backup_units
+
+# In check mode new unit files are not written yet, so there is nothing to start.
+- name: Start the nightly backup timer
+  ansible.builtin.systemd_service:
+    name: homelab-backup.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode or backup_units is not changed

@@ -1,0 +1,11 @@
+# Managed by Ansible (backup role).
+[Unit]
+Description=Back up this machine to the lab's repository servers
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-backup
+Nice=19
+IOSchedulingClass=idle

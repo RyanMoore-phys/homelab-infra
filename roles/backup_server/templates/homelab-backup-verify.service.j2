@@ -1,0 +1,8 @@
+# Managed by Ansible (backup_server role).
+[Unit]
+Description=Read back the backup repositories' data and test a full restore
+After=restic-rest-server.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock /run/homelab-backup-server.lock /usr/local/sbin/homelab-backup-server verify

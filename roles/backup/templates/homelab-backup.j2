@@ -1,0 +1,110 @@
+#!/bin/bash
+# Managed by Ansible (backup role). Run nightly by homelab-backup.timer.
+#
+# Backs up this machine to each repository in {{ backup_conf_dir }}/*.env in
+# turn (every repository server except this machine itself), at the lowest
+# CPU and disk priority, and publishes each run's result for the node
+# exporter. `homelab-backup --render` only rebuilds the metrics file.
+#
+# Exit codes recorded: restic's own (0 success, 1 failed, 3 some files could
+# not be read, 10 no repository, 11 locked, 12 wrong password), and
+# 20: a live database could not be copied, though the rest was backed up.
+set -uo pipefail
+umask 077
+# A systemd service has no $HOME, so restic would run without its cache and
+# read every index from the server each night. One cache, shared with
+# homelab-restic.
+export RESTIC_CACHE_DIR={{ backup_cache_dir }}
+
+conf={{ backup_conf_dir }}
+state={{ backup_state_dir }}
+metrics="{{ node_exporter_textfile_dir }}/homelab_backup.prom"
+host={{ inventory_hostname }}
+
+render() {
+  local tmp spec suffix name help env repo
+  tmp=$(mktemp "$(dirname "$metrics")/.homelab_backup.XXXXXX") || return 1
+  {
+    for spec in \
+      "configured|homelab_backup_configured_timestamp_seconds|When backups to this repository were set up (Unix time)." \
+      "last_run|homelab_backup_last_run_timestamp_seconds|When the last backup started (Unix time)." \
+      "last_success|homelab_backup_last_success_timestamp_seconds|When the last backup succeeded (Unix time)." \
+      "exit_code|homelab_backup_last_exit_code|Exit code of the last backup (0: success)." \
+      "duration|homelab_backup_last_duration_seconds|How long the last backup took." \
+      "added|homelab_backup_last_added_bytes|New data the last backup stored, after deduplication and compression." \
+      "files|homelab_backup_last_files|Files the last backup read."; do
+      IFS='|' read -r suffix name help <<< "$spec"
+      echo "# HELP $name $help"
+      echo "# TYPE $name gauge"
+      for env in "$conf"/*.env; do
+        [ -e "$env" ] || continue
+        repo=$(basename "$env" .env)
+        if [ "$suffix" = configured ]; then
+          echo "$name{repo=\"$repo\"} $(stat -c %Y "$env")"
+        elif [ -f "$state/$repo.$suffix" ]; then
+          echo "$name{repo=\"$repo\"} $(cat "$state/$repo.$suffix")"
+        fi
+      done
+    done
+  } > "$tmp"
+  chmod 0644 "$tmp"
+  mv "$tmp" "$metrics"
+}
+
+if [ "${1:-}" = --render ]; then
+  render
+  exit 0
+fi
+
+# 1. Consistent copies of the live databases (their originals are excluded).
+copy_rc=0
+if grep -qv '^\s*\(#\|$\)' "$conf/sqlite.list" 2>/dev/null; then
+  /usr/local/sbin/homelab-backup-sqlite "$conf/sqlite.list" "$state/sqlite" || copy_rc=20
+fi
+
+# 2. One backup per repository, in turn.
+failed=0
+for env in "$conf"/*.env; do
+  [ -e "$env" ] || continue
+  repo=$(basename "$env" .env)
+  start=$(date +%s)
+  summary=$(mktemp)
+  (
+    set -a
+    # shellcheck disable=SC1090
+    . "$env"
+    set +a
+    nice -n 19 ionice -c3 restic backup --json --host "$host" --tag homelab \
+      --files-from "$conf/paths" --exclude-file "$conf/excludes" \
+      --exclude-caches --exclude-if-present pyvenv.cfg --exclude-if-present conda-meta \
+      --one-file-system
+  ) | grep '"message_type":"summary"' > "$summary"
+  rc=${PIPESTATUS[0]}
+  if [ "$rc" -eq 0 ] && [ "$copy_rc" -ne 0 ]; then
+    rc=$copy_rc
+  fi
+  read -r added files < <(python3 -c '
+import json, sys
+try:
+    d = json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])
+    # data_added_packed: after compression, what the repository grew by
+    print(d.get("data_added_packed", d.get("data_added", 0)), d.get("total_files_processed", 0))
+except Exception:
+    print(0, 0)' "$summary")
+  rm -f "$summary"
+  now=$(date +%s)
+  echo "$start" > "$state/$repo.last_run"
+  echo "$rc" > "$state/$repo.exit_code"
+  echo $((now - start)) > "$state/$repo.duration"
+  echo "$added" > "$state/$repo.added"
+  echo "$files" > "$state/$repo.files"
+  if [ "$rc" -eq 0 ]; then
+    echo "$now" > "$state/$repo.last_success"
+  else
+    failed=1
+  fi
+  logger -t homelab-backup "$repo: exit code $rc after $((now - start)) s, $files files, $added bytes added"
+done
+
+render
+exit "$failed"

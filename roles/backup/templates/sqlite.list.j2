@@ -1,0 +1,5 @@
+# Managed by Ansible (backup role). Live SQLite databases that homelab-backup
+# copies consistently before each backup.
+{% for db in backup_sqlite %}
+{{ db }}
+{% endfor %}

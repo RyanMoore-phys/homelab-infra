@@ -1,0 +1,47 @@
+#!/usr/bin/python3
+"""Managed by Ansible (backup role). Run by homelab-backup before each backup.
+
+Copies each live SQLite database listed in the first argument into the
+directory in the second, with SQLite's online backup API: the copy is
+consistent even while the database is being written, which a file copy is
+not. The originals are excluded from the backup; these copies go instead.
+Exits 1 if any database could not be copied (the others still are).
+"""
+import os
+import sqlite3
+import sys
+
+list_file, out_dir = sys.argv[1], sys.argv[2]
+failed = False
+for line in open(list_file, encoding="utf-8"):
+    src = line.strip()
+    if not src or src.startswith("#"):
+        continue
+    dst = os.path.join(out_dir, src.strip("/").replace("/", "__"))
+    tmp = dst + ".tmp"
+    try:
+        with open(src, "rb") as f:
+            header = f.read(100)
+        wal = len(header) >= 20 and header[18] == 2
+        # Opening a database in WAL mode can create its -wal and -shm files.
+        # Made by root, they would lock out a database whose owner is not root.
+        if wal and os.stat(src).st_uid != 0 and not (
+            os.path.exists(src + "-wal") and os.path.exists(src + "-shm")
+        ):
+            raise RuntimeError("WAL database not owned by root, without its -wal/-shm files: not opened")
+        source = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        copy = sqlite3.connect(tmp)
+        source.backup(copy)
+        source.close()
+        result = copy.execute("PRAGMA quick_check").fetchone()[0]
+        copy.close()
+        if result != "ok":
+            raise RuntimeError(f"copy failed its integrity check: {result}")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, dst)
+    except Exception as e:  # report every database, then fail once
+        print(f"{src}: {e}", file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)

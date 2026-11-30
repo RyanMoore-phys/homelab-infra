@@ -12,7 +12,7 @@ that routes and segments a private lab network, a four-node Slurm cluster
 with shared NFS storage, and a monitoring stack that sends alerts to the
 owner's phone, with **nothing forwarded in from the internet**. The host
 configuration (SSH, keys, sudo, firewall, routing, NFS exports, Slurm,
-patching, metrics, alerting) is idempotent Ansible roles, checked by CI on
+patching, metrics, alerting, backups) is idempotent Ansible roles, checked by CI on
 every push and deployed through a gated, owner-approved pipeline. What
 is still set up by hand is listed under [Maintenance](#maintenance).
 
@@ -31,12 +31,12 @@ flowchart TB
         isp["ISP router<br/>no port forwards · UPnP off"]
         personal["Personal devices"]
     end
-    gw["<b>gateway</b><br/>router · firewall · NAT · DNS<br/>Tailscale subnet router · blocks lab → home<br/>Slurm node · 12 CPUs · GPU"]
+    gw["<b>gateway</b><br/>router · firewall · NAT · DNS<br/>Tailscale subnet router · blocks lab → home<br/>alerts to the phone (ntfy)<br/>Slurm node · 12 CPUs · GPU"]
     subgraph LAB[" "]
         sw{{"<b>Lab network · trusted</b><br/>Ethernet switch"}}
         n0["<b>node0</b><br/>NFS server · Slurm controller"]
-        n1["<b>node1</b><br/>monitoring · wiki · 2 CI runners · Slurm"]
-        n2["<b>node2</b><br/>Slurm compute"]
+        n1["<b>node1</b><br/>monitoring · alerting · wiki · 2 CI runners<br/>backup server · Slurm"]
+        n2["<b>node2</b><br/>Slurm compute · backup server"]
     end
 
     owner ==>|"Tailscale · enters at the gateway"| gw
@@ -69,8 +69,8 @@ flowchart TB
 |---|---|
 | **gateway** | A dedicated machine between the home network and the lab: routing, NAT, dnsmasq, default-deny firewall, lab→home block, the Tailscale subnet router every remote session goes through, HTTPS for lab web UIs, the ntfy server that delivers alerts to the owner's phone ([ADR-0009](docs/decisions/0009-alerting-through-self-hosted-ntfy.md)), and a Slurm compute node with 12 CPUs and the lab's only GPU ([ADR-0007](docs/decisions/0007-gateway-joins-slurm.md)). It is also the training project's host, which runs real-time training outside Slurm |
 | **node0** | NFS v4.2 server for shared simulation data (`/srv/openmc`), Slurm controller, compute. A game server unit is installed but stopped |
-| **node1** | Grafana, Prometheus and Alertmanager, and a wiki behind Caddy (Docker Compose), Slurm job board, two self-hosted Actions runners (one per repository), compute |
-| **node2** | Compute |
+| **node1** | Grafana, Prometheus and Alertmanager, and a wiki behind Caddy (Docker Compose), backup repository server B, Slurm job board, two self-hosted Actions runners (one per repository), compute |
+| **node2** | Compute, backup repository server A |
 
 Every machine runs Tailscale, but remote traffic is directed **through the gateway first**: SSH, Ansible, monitoring and the web UIs all reach the nodes by their lab address over its subnet route. Each node's own tailnet address is kept only as a fallback for when the gateway is down.
 
@@ -88,6 +88,7 @@ Deeper: [architecture](docs/architecture.md) · [network, packet path and port m
 | Services | Prometheus on `127.0.0.1`; Grafana and the wiki on node1's lab address, published on the tailnet by the gateway over HTTPS | Prometheus refused from the network; Grafana healthy through the gateway |
 | Storage | NFS exports list each client (three, including the gateway), `root_squash` | exports reviewed; role refuses wildcard exports |
 | Patching | Unattended upgrades everywhere, including Tailscale and Docker CE; nodes reboot through Slurm after their running jobs when an update needs it; Dependabot for actions, tools and monitoring images ([patching](docs/patching.md), [ADR-0008](docs/decisions/0008-unattended-patching-and-drained-reboots.md)) | `make patch-status`; reboot script tested on every Slurm state |
+| Backups | Every machine backs up nightly to a restic repository on another machine (the gateway and node0 to two); the servers accept only additions, each machine's login reaches only its own repository, and restores are tested monthly ([backups](docs/runbooks/backup-restore.md), [ADR-0010](docs/decisions/0010-backups-inside-the-lab.md)) | a delete refused (403) and another machine's repository refused (401) with a client's own login; first backups and a full restore with `--verify` ([verification](docs/verification.md#backups-2026-11-24)) |
 | Detection | Alert rules in the repository, each with a unit test; alerts go to a self-hosted ntfy on the gateway, deny-all, publishing by token; a watchdog on the gateway reports when the monitoring itself goes quiet ([alerting](docs/runbooks/alerting.md), [ADR-0009](docs/decisions/0009-alerting-through-self-hosted-ntfy.md)) | `promtool` tests in CI; a stopped exporter and a stopped Alertmanager each reached the phone and cleared (2026-11-23/24); anonymous reads of ntfy refused |
 | Supply chain | Actions pinned to commit SHAs; Python, Ansible, linters, collections pinned; Dependabot | CI |
 | Public repo | Private-data guard, gitleaks on full history, workflow guard, masked deploy logs | guards tested with planted leaks |
@@ -177,6 +178,16 @@ Problems found during the hardening, and what they taught:
     says so when the heartbeat stops. Its first message came before anyone
     tested it: the heartbeat had not been wired up yet.
     ([alerting](docs/runbooks/alerting.md))
+16. **A template is code twice.** The backup server's script used Bash's
+    `${#list[@]}`, which opens a comment in Jinja: the role would have failed
+    only on the machines. CI now renders every shell-script template in the
+    roles and runs shellcheck on the result, and was shown to catch that
+    mistake. ([verification](docs/verification.md#backups-2026-11-24))
+17. **Measure what you back up, not what you remember.** The plan listed each
+    machine's data from memory. Measuring every home folder found research
+    notebooks on node0 that were not on the list, and 191 GB on node1 that
+    could be left out because it can be downloaded again.
+    ([ADR-0010](docs/decisions/0010-backups-inside-the-lab.md))
 
 Full log: [hardening log](docs/security/hardening-log.md). Decisions and their trade-offs: [ADRs](docs/decisions/README.md).
 Incidents, written up blameless with timelines from the records: [postmortems](docs/postmortems/README.md)
@@ -186,7 +197,7 @@ Incidents, written up blameless with timelines from the records: [postmortems](d
 
 ```mermaid
 flowchart LR
-    pr(["push / pull request<br/>forks included"]) --> ci["<b>ci</b> · GitHub-hosted runner<br/>gitleaks · private-data guard · workflow guard<br/>shellcheck · yamllint · ansible-lint · syntax<br/>alert rule tests (promtool)"]
+    pr(["push / pull request<br/>forks included"]) --> ci["<b>ci</b> · GitHub-hosted runner<br/>gitleaks · private-data guard · workflow guard<br/>shellcheck · yamllint · ansible-lint · syntax<br/>script templates · alert rule tests (promtool)"]
     owner(["owner"]) -->|"Run workflow on main"| gate{"environment<br/>approval"}
     gate -->|"approved"| deploy["<b>deploy</b> · self-hosted runner in the lab<br/>check by default · apply on request<br/>masked output · recap only"]
     deploy -->|"SSH · pinned host keys"| lab[("lab hosts")]
@@ -221,8 +232,12 @@ What runs by itself, and what is a person's job. Details and trade-offs:
 | When | What | How |
 |---|---|---|
 | Continuous, automatic | Alerts on machines down, disks filling, overdue reboots, stuck updates, Slurm nodes, NFS mounts, certificates and GPU heat reach the owner's phone; the gateway checks every 5 minutes that the monitoring itself is alive | Prometheus rules → Alertmanager → ntfy; what each alert means and what to do: [alerting runbook](docs/runbooks/alerting.md) |
+| Nightly, automatic | Every machine backs up to the repository servers (01:30-02:30 UTC, lowest priority) | `homelab-backup.timer` (`backup` role); [backups runbook](docs/runbooks/backup-restore.md) |
 | Daily, automatic | Security updates on all four machines, plus Tailscale, Docker CE and ntfy from their own repositories | unattended-upgrades (`auto_updates` role) |
 | Weekly, automatic | A node whose update needs a reboot is drained, rebooted after its running jobs and returned to service; a node someone drained on purpose is left alone | `reboot-when-drained.timer` → `scontrol reboot ASAP nextstate=RESUME` |
+| Weekly, automatic | The repository servers prune old snapshots (7 daily, 4 weekly, 6 monthly) and check each repository | `homelab-backup-prune.timer` (`backup_server` role) |
+| Monthly, automatic | Each server re-reads a twelfth of its stored data and restores one machine's latest snapshot in full, verifying every file | `homelab-backup-verify.timer` |
+| Quarterly, by hand | Restore Grafana into a throwaway container and the game world into a temporary folder, and check they work | [backups runbook](docs/runbooks/backup-restore.md#tests) |
 | Weekly, review | Dependabot pull requests: the pinned actions and CI tools here; the monitoring images in the training project's repository (patch and minor only) | merge; for monitoring images, `docker compose pull && docker compose up -d` on node1 |
 | Any time | What each machine still needs: a waiting reboot, pending and held updates, the last unattended run | `make patch-status` (read-only) |
 | Any time | Drift: does every machine still match the code? | `make check`, or deploy in `check` mode: expect `changed=0` |
@@ -252,6 +267,9 @@ it), so `make check LIMIT=<host>` and `make apply LIMIT=<host>` run without a
 prompt; `check-host` / `apply-host` ask for a sudo password, for a machine set
 up without it. `make help` lists every target.
 
+Changing this repository, by hand or with an AI coding agent: the rules,
+workflow and conventions are in [AGENTS.md](AGENTS.md) (`CLAUDE.md` imports it).
+
 ## Repository layout
 
 ```text
@@ -271,19 +289,22 @@ up without it. `make help` lists every target.
 │   ├── nfs_server/             # per-share exports, refuses wildcard clients
 │   ├── slurm/                  # slurm.conf, cgroup.conf, gres.conf (GPU) from inventory, node-state metric
 │   ├── ntfy/                   # push server on the gateway: pinned repo, deny-all, tokens, monitoring watchdog
+│   ├── backup_server/          # restic rest-server (append-only, private), secrets, prune, check, restore test
+│   ├── backup/                 # nightly restic backups to every other server, SQLite copies, metrics
 │   ├── prometheus_targets/     # scrape targets generated from the inventory
 │   └── alerting/               # Alertmanager on node1, alert rules and their promtool tests
 ├── inventory/hosts.example.yml # shape of the private inventory (RFC 5737 addresses)
-├── scripts/                    # check-private-data.sh, check-workflows.sh
+├── scripts/                    # check-private-data.sh, check-workflows.sh, check-script-templates.py
 ├── runner/                     # self-hosted runner: compose file, job-started hook, start script
 ├── docs/
 │   ├── architecture.md · network.md · cicd.md · patching.md · verification.md
 │   ├── security/               # threat model, access model, hardening log
 │   ├── postmortems/            # PM-001 … 004, blameless incident write-ups
-│   ├── decisions/              # ADR-0001 … 0009
-│   └── runbooks/               # alerting, runner, router failover, Slurm, gateway in Slurm, job board, rollback
+│   ├── decisions/              # ADR-0001 … 0010
+│   └── runbooks/               # alerting, backups and restores, runner, router failover, Slurm, gateway in Slurm, job board, rollback
+├── AGENTS.md                   # how to change this repository (AI agents and people); CLAUDE.md imports it
 ├── .github/workflows/          # ci.yml (hosted) · deploy.yml (self-hosted, gated)
-└── Makefile                    # setup · test · rules · check(-host) · apply(-host) · patch-status
+└── Makefile                    # setup · test · scripts · rules · check(-host) · apply(-host) · patch-status
 ```
 
 ## Verification
@@ -298,7 +319,8 @@ Commands and results: [verification](docs/verification.md).
 - [ ] Tailscale ACLs as code (`policy.hujson` + GitOps action): limit the subnet route to SSH and HTTPS, and stop lab → tailnet traffic
 - [ ] VLANs on a managed switch: separate trust zones for compute and services
 - [x] Alerting to the owner's phone for machines, disks, patching, Slurm, NFS, certificates and the GPU, with a watchdog on the monitoring itself (2026-11-23)
-- [ ] Encrypted off-host backups of node state
+- [x] Encrypted, append-only backups of every machine on another machine, with monthly restore tests (2026-11-24)
+- [ ] An off-site copy of the backups (a USB drive kept elsewhere, receiving `restic copy`)
 - [x] `authorized_keys` managed exclusively, so a key Ansible does not know about is removed instead of kept (2026-11-23)
 - [ ] The NFS client mounts and the Docker Compose stacks as roles
 - [ ] Renumber the lab off a common home address range, so a remote network can never overlap it

@@ -1,0 +1,189 @@
+# 1. Packages: restic (for the server-side jobs), Ubuntu's rest-server, and
+#    htpasswd for the clients' logins. All three update through
+#    unattended-upgrades (Ubuntu Pro's ESM Apps security pocket).
+- name: Install restic, rest-server and htpasswd
+  ansible.builtin.apt:
+    name: [restic, restic-rest-server, apache2-utils]
+    state: present
+
+- name: See whether rest-server is installed yet
+  ansible.builtin.stat:
+    path: /usr/bin/restic-rest-server
+  register: backup_server_binary
+
+# 2. Where the repositories live, and the clients' secrets.
+- name: Make the repository directory, owned by the service account
+  ansible.builtin.file:
+    path: "{{ backup_server_dir }}"
+    state: directory
+    owner: "{{ backup_server_user }}"
+    group: "{{ backup_server_user }}"
+    mode: "0700"
+  when: backup_server_binary.stat.exists
+
+- name: Make the directory of the clients' secrets
+  ansible.builtin.file:
+    path: "{{ backup_server_secrets_dir }}"
+    state: directory
+    owner: root
+    group: "{{ backup_server_user }}"
+    mode: "0750"
+  when: backup_server_binary.stat.exists
+
+# force: false writes a secret only if it does not exist yet, so a deploy never
+# changes one. Only letters and digits: they are read from env files.
+- name: Make each client's login password, once
+  ansible.builtin.copy:
+    dest: "{{ backup_server_secrets_dir }}/{{ item }}.rest-password"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+  loop: "{{ backup_server_clients }}"
+  when: backup_server_binary.stat.exists
+  no_log: true
+
+- name: Make each client's repository password, once
+  ansible.builtin.copy:
+    dest: "{{ backup_server_secrets_dir }}/{{ item }}.repo-password"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=40, chars=['ascii_letters', 'digits']) }}\n"
+    owner: root
+    group: "{{ backup_server_user }}"
+    mode: "0640"
+    force: false
+  loop: "{{ backup_server_clients }}"
+  when: backup_server_binary.stat.exists
+  no_log: true
+
+# 3. The clients' logins. htpasswd checks each against its saved password and
+#    sets it only when it does not match (a bcrypt hash differs every time it
+#    is made, so it is never rewritten without need).
+- name: Read each client's login password
+  ansible.builtin.slurp:
+    src: "{{ backup_server_secrets_dir }}/{{ item }}.rest-password"
+  loop: "{{ backup_server_clients }}"
+  register: backup_server_rest_passwords
+  when: backup_server_binary.stat.exists
+  failed_when: false
+  no_log: true
+
+- name: Check each client's login
+  ansible.builtin.command: "htpasswd -v -i {{ backup_server_htpasswd }} {{ item.item }}"
+  args:
+    stdin: "{{ item.content | b64decode | trim }}"
+  loop: "{{ backup_server_rest_passwords.results }}"
+  register: backup_server_logins
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: item.content is defined
+  no_log: true
+
+- name: Set the logins that are missing or wrong
+  ansible.builtin.command: "htpasswd -i -B {{ backup_server_htpasswd }} {{ item.item.item }}"
+  args:
+    stdin: "{{ item.item.content | b64decode | trim }}"
+  loop: "{{ backup_server_logins.results }}"
+  when: item.rc is defined and item.rc != 0
+  changed_when: true
+  no_log: true
+
+- name: Keep the login file readable by the service only
+  ansible.builtin.file:
+    path: "{{ backup_server_htpasswd }}"
+    owner: root
+    group: "{{ backup_server_user }}"
+    mode: "0640"
+  when: backup_server_binary.stat.exists
+
+# 4. The service: the package's own hardened unit, on the lab address only.
+- name: Configure rest-server
+  ansible.builtin.template:
+    src: restic-rest-server.default.j2
+    dest: /etc/default/restic-rest-server
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rest-server
+
+- name: Keep rest-server running
+  ansible.builtin.systemd_service:
+    name: restic-rest-server
+    state: started
+    enabled: true
+  when: not ansible_check_mode or backup_server_binary.stat.exists
+
+# 5. One repository per client, made here so its files belong to the service
+#    account from the start.
+- name: Look for each client's repository
+  ansible.builtin.stat:
+    path: "{{ backup_server_dir }}/{{ item }}/config"
+  loop: "{{ backup_server_clients }}"
+  register: backup_server_repos
+
+- name: Make the missing repositories
+  ansible.builtin.command: >-
+    runuser -u {{ backup_server_user }} --
+    restic init --no-cache --repo {{ backup_server_dir }}/{{ item.item }}
+    --password-file {{ backup_server_secrets_dir }}/{{ item.item }}.repo-password
+  loop: "{{ backup_server_repos.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists and not ansible_check_mode
+  changed_when: true
+
+# 6. Weekly prune and check; monthly data check and restore test.
+- name: Write the maintenance script
+  ansible.builtin.template:
+    src: homelab-backup-server.sh.j2
+    dest: /usr/local/sbin/homelab-backup-server
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Make the maintenance state directory
+  ansible.builtin.file:
+    path: /var/lib/homelab-backup-server
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Its time is when this server started keeping backups: until the first
+# restore test, the overdue alert counts from here.
+- name: Record when this server was set up
+  ansible.builtin.copy:
+    dest: /var/lib/homelab-backup-server/configured
+    content: ""
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  notify: Publish the backup server metrics
+
+- name: Install the maintenance units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - homelab-backup-prune.service
+    - homelab-backup-prune.timer
+    - homelab-backup-verify.service
+    - homelab-backup-verify.timer
+  register: backup_server_units
+
+# In check mode new unit files are not written yet, so there is nothing to start.
+- name: Start the maintenance timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - homelab-backup-prune.timer
+    - homelab-backup-verify.timer
+  when: not ansible_check_mode or backup_server_units is not changed

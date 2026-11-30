@@ -1,0 +1,10 @@
+# In check mode before the first apply the package, and so the service, is not there yet.
+- name: Restart rest-server
+  ansible.builtin.systemd_service:
+    name: restic-rest-server
+    state: restarted
+  when: not ansible_check_mode or backup_server_binary.stat.exists
+
+- name: Publish the backup server metrics
+  ansible.builtin.command: /usr/local/sbin/homelab-backup-server render
+  changed_when: false

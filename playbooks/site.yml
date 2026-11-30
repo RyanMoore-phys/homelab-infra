@@ -26,6 +26,17 @@
   roles:
     - slurm
 
+# The servers first: they make each client's secrets, which the clients read.
+- name: Backup repositories
+  hosts: backup_servers
+  roles:
+    - backup_server
+
+- name: Nightly backups of every machine
+  hosts: all
+  roles:
+    - backup
+
 - name: What monitoring scrapes and alerts on, from the inventory
   hosts: monitoring
   roles:

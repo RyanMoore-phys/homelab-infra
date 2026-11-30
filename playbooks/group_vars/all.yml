@@ -23,3 +23,10 @@ node_exporter_textfile_dir: /var/lib/prometheus/node-exporter
 ntfy_port: 2586
 ntfy_alert_topic: homelab-alerts
 ntfy_heartbeat_topic: homelab-heartbeat
+
+# Backups (ADR-0010). Shared because both ends use them: the repository
+# servers (backup_server) and every machine backing up to them (backup).
+backup_server_port: 8000
+# On each repository server: every client's secrets, made there and read by
+# the client at deploy time.
+backup_server_secrets_dir: /etc/restic-rest-server/clients

@@ -1,0 +1,11 @@
+# Managed by Ansible (backup role).
+[Unit]
+Description=Nightly backup of this machine
+
+[Timer]
+OnCalendar={{ backup_when }}
+RandomizedDelaySec={{ backup_random_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

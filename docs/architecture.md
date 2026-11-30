@@ -43,8 +43,8 @@ flowchart TB
     subgraph LAB[" "]
         sw{{"<b>Lab network · 192.0.2.0/24 · trusted</b><br/>Ethernet switch"}}
         n0["<b>node0</b> · .11<br/>NFS server · slurmctld · slurmd"]
-        n1["<b>node1</b> · .12<br/>Grafana · Prometheus · Alertmanager · wiki<br/>2 Actions runners · slurmd"]
-        n2["<b>node2</b> · .13<br/>slurmd"]
+        n1["<b>node1</b> · .12<br/>Grafana · Prometheus · Alertmanager · wiki<br/>2 Actions runners · slurmd · rest-server :8000"]
+        n2["<b>node2</b> · .13<br/>slurmd · rest-server :8000"]
     end
 
     isp --- personal
@@ -99,10 +99,10 @@ flowchart TB
 |---|---|---|---|
 | gateway | `router`, `slurm_nodes` | routing, NAT, dnsmasq, Tailscale subnet router + `tailscale serve`, ntfy and the monitoring watchdog, node and GPU exporters, slurmd with the GPU, NFS client; the training project's real-time trainer and its control service (8765, tailnet only) | baseline + `router` + `ntfy` + `slurm` |
 | node0 | `lab_nodes`, `nfs_server`, `slurm_nodes` | NFS v4.2 server, slurmctld, slurmd, node exporter; a game server unit, installed and stopped | baseline + `nfs_server` + `slurm` |
-| node1 | `lab_nodes`, `slurm_nodes`, `monitoring` | Grafana, Prometheus, the job board's collector and ingest (Docker Compose); Alertmanager (its own Compose project, from `alerting`); a wiki behind Caddy (Docker Compose); Actions runners (one container per repository); node exporter, slurmd, NFS client | baseline + `slurm` + `prometheus_targets` + `alerting` |
-| node2 | `lab_nodes`, `slurm_nodes` | slurmd, node exporter, NFS client | baseline + `slurm` |
+| node1 | `lab_nodes`, `slurm_nodes`, `monitoring`, `backup_servers` | Grafana, Prometheus, the job board's collector and ingest (Docker Compose); Alertmanager (its own Compose project, from `alerting`); restic's rest-server (repository server B); a wiki behind Caddy (Docker Compose); Actions runners (one container per repository); node exporter, slurmd, NFS client | baseline + `slurm` + `backup_server` + `prometheus_targets` + `alerting` |
+| node2 | `lab_nodes`, `slurm_nodes`, `backup_servers` | slurmd, node exporter, NFS client, restic's rest-server (repository server A) | baseline + `slurm` + `backup_server` |
 
-*Baseline* = `auto_updates`, `ssh_hardening`, `authorized_keys`, `sudo_nopasswd` (nodes), `firewall`, `node_exporter`.
+*Baseline* = `auto_updates`, `ssh_hardening`, `authorized_keys`, `sudo_nopasswd` (nodes), `firewall`, `node_exporter`, `backup`.
 The node exporter is Ubuntu's package on every machine, on its lab address
 (it replaced three hand-made exporters on 2026-11-23).
 Read from each machine on 2026-11-23 (`ss`, `docker ps`, `systemctl`). The
@@ -280,3 +280,53 @@ Prometheus has no authentication, so it listens on localhost only; Grafana
 reaches it over the Compose network. Docker-published ports bypass ufw, so
 port bindings are the real access control:
 [ADR-0003](decisions/0003-explicit-binds-and-gateway-published-uis.md).
+
+## 5. Backups
+
+```mermaid
+flowchart LR
+    gw["<b>gateway</b><br/>/workspace · /etc · home"]
+    n0["<b>node0</b><br/>/srv/openmc · game world<br/>slurmctld state · /etc · home"]
+    n1c["<b>node1</b><br/>Grafana, job board and campaign databases<br/>Prometheus blocks · /etc · home"]
+    n2c["<b>node2</b><br/>evaluation data · /etc · home"]
+    subgraph B["node1 · repository server B"]
+        rb[("rest-server :8000<br/>append-only · private<br/>gateway · node0 · node2")]
+    end
+    subgraph A["node2 · repository server A"]
+        ra[("rest-server :8000<br/>append-only · private<br/>gateway · node0 · node1")]
+    end
+    gw -->|"nightly"| ra
+    gw -->|"nightly"| rb
+    n0 -->|"nightly"| ra
+    n0 -->|"nightly"| rb
+    n1c -->|"nightly"| ra
+    n2c -->|"nightly"| rb
+
+    classDef gwc fill:#ffebee,stroke:#c62828,stroke-width:2px,color:#1a1a1a
+    classDef host fill:#e3f2fd,stroke:#1565c0,color:#1a1a1a
+    classDef repo fill:#e8f5e9,stroke:#2e7d32,color:#1a1a1a
+    class gw gwc
+    class n0,n1c,n2c host
+    class ra,rb repo
+    style A fill:#f1f8e9,stroke:#2e7d32,color:#1a1a1a
+    style B fill:#f1f8e9,stroke:#2e7d32,color:#1a1a1a
+    linkStyle default interpolate linear
+    linkStyle 0,1,2,3,4,5 stroke:#2e7d32,stroke-width:2px
+```
+
+Every machine backs up to every repository server except itself, so each
+copy is on another machine, and the gateway's and node0's are on two
+([ADR-0010](decisions/0010-backups-inside-the-lab.md),
+[runbook](runbooks/backup-restore.md)).
+
+* **Append-only, private.** A machine's login can add snapshots to its own
+  repository and nothing else: it cannot delete or rewrite them, or reach
+  another machine's.
+* **Encrypted on the client.** restic encrypts and authenticates everything
+  before it leaves the machine, with a password the server made for that
+  machine.
+* **Maintenance on the server.** Pruning and checks run on node1 and node2
+  themselves, as the rest-server's own account, never through rest-server.
+  So does the monthly full restore test.
+* **Live databases** (Grafana, the job board, the campaign) are copied with
+  SQLite's online backup before each run.

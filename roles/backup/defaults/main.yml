@@ -1,0 +1,41 @@
+# Nightly backups (ADR-0010). Every machine backs up to every repository
+# server except itself, one after the other: each copy is on another machine,
+# and the machines that are not servers (the gateway, node0) have two.
+backup_repos: "{{ groups['backup_servers'] | default([]) | difference([inventory_hostname]) | sort }}"
+backup_conf_dir: /etc/restic
+backup_state_dir: /var/lib/homelab-backup
+# restic's local cache of each repository's index (not backed up)
+backup_cache_dir: /var/cache/restic
+
+# What every machine backs up; each host adds its own backup_paths in the
+# inventory. Paths that do not exist are left out.
+backup_paths_common:
+  - /etc
+  - /root
+  - "/home/{{ ansible_user }}"
+backup_paths: []
+
+# Never backed up: caches, and what is downloaded or rebuilt again. Beyond
+# these, the script skips every Python virtual environment (a directory with
+# pyvenv.cfg), every conda installation (conda-meta) and every directory marked
+# as a cache (CACHEDIR.TAG), wherever they are. Each host adds its own
+# backup_excludes. A pattern without a leading slash matches at any depth.
+backup_excludes_common:
+  - .cache
+  - __pycache__
+  - .ollama/models
+  - .gradle/caches
+  - .nv
+backup_excludes: []
+
+# Live SQLite databases (absolute paths). Before each run they are copied with
+# SQLite's online backup, which is consistent while the database is in use; the
+# copies are backed up and the originals excluded (a plain file copy of a
+# database being written can be torn).
+backup_sqlite: []
+
+# Nightly, at a random time in the hour after this, at the lowest CPU and disk
+# priority. Before the Sunday drained reboots (about 05:00 UTC) and the weekly
+# prune on the servers (Sunday 12:00 UTC).
+backup_when: "*-*-* 01:30:00"
+backup_random_delay: 1h

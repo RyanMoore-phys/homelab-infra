@@ -1,0 +1,26 @@
+#!/bin/bash
+# Managed by Ansible (backup role). restic, with one repository's settings
+# from {{ backup_conf_dir }}. For restores and inspection, as root:
+#   homelab-restic <server> snapshots
+#   homelab-restic <server> restore latest --target /var/tmp/restore --include /etc/hostname
+# Deleting through it fails: the servers accept only additions (ADR-0010).
+set -euo pipefail
+if [ $# -lt 2 ] || ! [[ $1 =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "usage: homelab-restic <server> <restic command> [args...]" >&2
+  for f in {{ backup_conf_dir }}/*.env; do
+    [ -e "$f" ] && echo "  server: $(basename "$f" .env)" >&2
+  done
+  exit 2
+fi
+env={{ backup_conf_dir }}/$1.env
+if [ ! -f "$env" ]; then
+  echo "homelab-restic: no repository settings for $1" >&2
+  exit 2
+fi
+shift
+export RESTIC_CACHE_DIR={{ backup_cache_dir }}
+set -a
+# shellcheck disable=SC1090
+. "$env"
+set +a
+exec restic "$@"

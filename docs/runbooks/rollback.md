@@ -20,3 +20,14 @@ Every manual change of 2026-11-21 left a backup next to it.
 
 With Ansible, a rollback is a revert commit followed by a deploy in `apply`
 mode; use `--check` first to see exactly what will change back.
+
+The roles only add: removing a role from `site.yml` leaves what it installed
+running. To switch off a service a role set up, after the revert:
+
+| Service | Switch off |
+|---|---|
+| Nightly backups (all four) | `sudo systemctl disable --now homelab-backup.timer` |
+| Backup servers (node1, node2) | `sudo systemctl disable --now restic-rest-server homelab-backup-prune.timer homelab-backup-verify.timer`; the repositories stay in `/srv/restic` |
+| Alertmanager (node1) | `docker compose -f /srv/monitoring/alertmanager/docker-compose.yml down`, then remove the `alerting` block from the training repository's `prometheus.yml` |
+| ntfy and the watchdog (gateway) | `sudo systemctl disable --now ntfy homelab-watchdog.timer`, then `sudo tailscale serve --https=8444 off` |
+| ntfy's version pin (gateway) | `sudo rm /etc/apt/preferences.d/ntfy` (apt then prefers Ubuntu Pro's older build again) |

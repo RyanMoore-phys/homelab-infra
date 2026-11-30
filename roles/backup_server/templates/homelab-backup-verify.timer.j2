@@ -1,0 +1,10 @@
+# Managed by Ansible (backup_server role).
+[Unit]
+Description=Monthly data check and restore test of the backup repositories
+
+[Timer]
+OnCalendar={{ backup_server_verify_when }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

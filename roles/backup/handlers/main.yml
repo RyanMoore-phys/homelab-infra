@@ -1,0 +1,3 @@
+- name: Publish the backup metrics
+  ansible.builtin.command: /usr/local/sbin/homelab-backup --render
+  changed_when: false

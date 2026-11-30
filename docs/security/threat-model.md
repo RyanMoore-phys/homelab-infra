@@ -3,8 +3,10 @@
 ## Assets
 
 The owner's personal devices, the lab's data (shared simulation data on
-NFS), the hosts themselves, and the credentials that reach them: the owner's
-SSH key, the automation keys, and the GitHub and Tailscale accounts.
+NFS, research notebooks, the training project's runs), its backups, the hosts
+themselves, and the credentials that reach them: the owner's SSH key, the
+automation keys, the backup and alert secrets made on the machines, and the
+GitHub and Tailscale accounts.
 
 ## Protected against
 
@@ -21,6 +23,9 @@ SSH key, the automation keys, and the GitHub and Tailscale accounts.
 | Unpatched packages or kernels | Unattended upgrades everywhere, Tailscale and Docker CE included; nodes reboot through Slurm after their running jobs when an update needs it; the gateway's reboots are the owner's, shown by `make patch-status` ([patching](../patching.md)) |
 | A lab node reaching the boundary host's Slurm daemon | The gateway admits slurmd traffic from the controller only |
 | A runaway Slurm job starving the router | `MemSpecLimit` keeps 2 GB for the gateway's own work; cgroups kill a job that outgrows its request |
+| A failure nobody notices (a machine down, a disk filling, patching stuck, a failed backup) | 19 alert rules, each unit-tested, reach the owner's phone; the gateway reports when the monitoring itself goes quiet ([ADR-0009](../decisions/0009-alerting-through-self-hosted-ntfy.md)) |
+| A dead disk, a mistake, or ransomware on one machine | Nightly encrypted backups of every machine to another machine; the servers are append-only, so a client cannot delete or rewrite its backups, and its login reaches only its own repository; restores are tested monthly ([ADR-0010](../decisions/0010-backups-inside-the-lab.md)) |
+| Alerts read by others, or forged | ntfy denies everything by default: the owner reads with a login, Alertmanager and the watchdog publish with tokens; it is reached only from node1 and over the tailnet |
 
 ## Accepted, knowingly
 
@@ -32,6 +37,9 @@ SSH key, the automation keys, and the GitHub and Tailscale accounts.
 | Each node is also directly reachable over the tailnet, and its firewall does not filter that traffic | the tailnet holds only the owner's devices; it keeps access when the gateway is down | Tailscale ACLs (roadmap) |
 | The admin account has password-free sudo on every machine, and CI logs in as it | unattended deploys; owner's choice over a separate account (2026-11-22) | automation keys pinned with `from=`; a dedicated `deploy` user with limited sudo would narrow it |
 | The boundary host runs batch jobs as the submitting user, and holds the munge key | the lab has one user, the owner ([ADR-0007](../decisions/0007-gateway-joins-slurm.md)) | revisit before anyone else gets Slurm access |
+| Every backup is in the same building | the owner keeps data inside the lab ([ADR-0010](../decisions/0010-backups-inside-the-lab.md)) | an off-site copy (a USB drive receiving `restic copy`, kept elsewhere) |
+| Backup logins travel in plain HTTP on the lab | the lab network is trusted; data is encrypted on the client, and a login can only add | TLS on rest-server |
+| If the gateway is down, no alert can be sent (ntfy and the watchdog run on it) | it is the one always-on machine that is not the monitoring host | a second notification path outside the lab |
 | Two schedulers share the gateway: work outside Slurm is invisible to it (an out-of-memory risk) | its training workload is not yet a Slurm job | drain the gateway before a large GPU stage; submit that work through Slurm |
 
 ## Out of scope
