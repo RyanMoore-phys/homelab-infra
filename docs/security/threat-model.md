@@ -26,6 +26,7 @@ GitHub and Tailscale accounts.
 | A failure nobody notices (a machine down, a disk filling, patching stuck, a failed backup) | 19 alert rules, each unit-tested, reach the owner's phone; the gateway reports when the monitoring itself goes quiet ([ADR-0009](../decisions/0009-alerting-through-self-hosted-ntfy.md)) |
 | A dead disk, a mistake, or ransomware on one machine | Nightly encrypted backups of every machine to another machine; the servers are append-only, so a client cannot delete or rewrite its backups, and its login reaches only its own repository; restores are tested monthly ([ADR-0010](../decisions/0010-backups-inside-the-lab.md)) |
 | Alerts read by others, or forged | ntfy denies everything by default: the owner reads with a login, Alertmanager and the watchdog publish with tokens; it is reached only from node1 and over the tailnet |
+| RSA being broken | No SSH host or login key is RSA, and no client trusts one; apt refuses signing keys under RSA-3072; container images are pinned by digest, so a forged registry certificate cannot change them ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
 
 ## Accepted, knowingly
 
@@ -41,6 +42,9 @@ GitHub and Tailscale accounts.
 | Backup logins travel in plain HTTP on the lab | the lab network is trusted; data is encrypted on the client, and a login can only add | TLS on rest-server |
 | If the gateway is down, no alert can be sent (ntfy and the watchdog run on it) | it is the one always-on machine that is not the monitoring host | a second notification path outside the lab |
 | Two schedulers share the gateway: work outside Slurm is invisible to it (an out-of-memory risk) | its training workload is not yet a Slurm job | drain the gateway before a large GPU stage; submit that work through Slurm |
+| A quantum computer would break Ed25519, ECDSA and Curve25519 as well as RSA | no post-quantum logins or signatures exist yet in OpenSSH, Tailscale or apt; SSH's and the gateway's web pages' key exchange already is post-quantum, so recorded traffic stays private | vendor updates, which install themselves ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
+| Choosing a new image or package version trusts the web's certificate system once, and it includes RSA-2048 authorities | it is how every vendor publishes | pin the digest at the moment of choosing, as the running images are |
+| The monitoring collector skips host-key checking when it connects to the gateway | it was built for cloud hosts that reuse addresses | pin the gateway's Ed25519 key in its image |
 
 ## Out of scope
 

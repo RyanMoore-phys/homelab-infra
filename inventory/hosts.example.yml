@@ -50,7 +50,10 @@ all:
         # path (their own Tailscale clients are a fallback). From inside the lab,
         # e.g. a CI runner, the same address works.
         ansible_host: "{{ lab_ip }}"
-        ansible_ssh_common_args: "-o HostKeyAlias={{ inventory_hostname }}"
+        # Each node names its own known_hosts entry (HostKeyAlias, set per host
+        # below), never "{{ inventory_hostname }}" here: a task delegated to
+        # another node keeps the first node's variables and would check the
+        # wrong key (strict checking refused it, 2026-11-30).
         # Ubuntu 26.04's default sudo is sudo-rs, which ignores Ansible's prompt (-p), so --ask-become-pass timed out
         # ("waiting for privilege escalation prompt"); the classic sudo is still installed as sudo.ws
         ansible_become_exe: sudo.ws
@@ -70,6 +73,7 @@ all:
         sudo_nopasswd_users: [admin]
       hosts:
         node0:
+          ansible_ssh_common_args: "-o HostKeyAlias=node0"
           lab_ip: 192.0.2.11
           lan_if: eth0
           backup_paths: [/srv/data, /var/spool/slurmctld]   # the NFS share, the Slurm controller's state
@@ -78,6 +82,7 @@ all:
         # there (Docker's default pool). Off that host no TCP handshake can complete
         # from them. 198.51.100.0/24 stands in for that range here.
         node1:
+          ansible_ssh_common_args: "-o HostKeyAlias=node1"
           # A Docker volume to back up, a pattern never to back up, and a live
           # SQLite database copied consistently first (its original is excluded)
           backup_paths: [/var/lib/docker/volumes/monitor_grafana_data/_data]
@@ -91,6 +96,7 @@ all:
           firewall_rules:
             - {port: "9100", proto: tcp, from: "198.51.100.0/24", comment: "Prometheus container scrapes the local exporter"}
         node2:
+          ansible_ssh_common_args: "-o HostKeyAlias=node2"
           backup_excludes: ["/home/{{ ansible_user }}/mirror"]
           lab_ip: 192.0.2.13
           lan_if: eth0

@@ -1,3 +1,21 @@
+# First, so no apt run in this play sees a repository the rule below refuses.
+- name: Take retired repositories and their keys off the machine
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ auto_updates_retired_sources }}"
+
+- name: Refuse repositories signed with a weak key
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/50homelab-signing-keys
+    content: |
+      // Managed by Ansible (auto_updates role). ADR-0011.
+      APT::Key::Assert-Pubkey-Algo "{{ auto_updates_min_signing_key }}";
+    owner: root
+    group: root
+    mode: "0644"
+    validate: apt-config -c %s dump
+
 - name: Install unattended-upgrades
   ansible.builtin.apt:
     name: unattended-upgrades

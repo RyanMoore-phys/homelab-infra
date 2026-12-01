@@ -117,6 +117,18 @@ fixed the same day:
 | node2's first data check read one pack of the gateway's repository wrong (a different hash, two blobs that did not decrypt), although the file on disk was intact and two re-runs were clean | A repository server whose memory makes errors can also store data wrong after the upload check; restores could then fail when they are needed | Recorded as transient; the monthly data checks and restore tests will catch a repeat; a memory test of node2 is recommended (owner) |
 | The "data added" metric used restic's size before compression | Repository growth read 1.4 to 3.6 times larger than it was | It uses `data_added_packed`, what the repository actually grew by |
 
+## 2026-11-30: what if RSA is broken
+
+| Finding | Risk | Fix |
+|---|---|---|
+| Every machine offered an RSA-3072 SSH host key, and every client (laptop, runner, each machine) trusted it next to the Ed25519 key | With RSA broken, anyone on the path could pose as a lab machine to those clients | sshd offers and accepts no RSA; the old RSA host keys were removed from every `known_hosts` ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
+| The Kubernetes apt repository, signed with RSA-2048, was trusted on all four machines; no cluster exists | A forged signature would let its packages install as root | Repository and key removed, packages held; apt refuses signing keys under RSA-3072 |
+| Container images were pulled by tag, some by moving tags (`caddy:2`, `latest`, `python:3.11-alpine`); Docker Hub's TLS is RSA-2048 from leaf to root | A forged certificate, or a moved tag, changes what runs | Every image on node1 pinned by digest to what was running |
+| The node group's `HostKeyAlias={{ inventory_hostname }}`: a task on node2 delegated to node1 checked node1 against node2's key | A deploy limited to one machine failed (strict checking refused it); with checking off it would have trusted the wrong key | Each node names its own alias |
+| Prometheus stayed stopped for 44 hours after node1's weekly reboot ([PM-005](../postmortems/pm-005-prometheus-stopped-after-a-reboot.md)) | No alerts | Two-minute stop grace period; started again |
+| The monitoring collector container connects to the gateway with host-key checking off (`StrictHostKeyChecking no`, `/dev/null` as known_hosts) | Anyone on the lab network could pose as the gateway to it | Open: pin the gateway's Ed25519 key in that image (training repository) |
+| Grafana 11.1.0 and Prometheus 2.54.1 are over two years old | Later releases carry security fixes these lack | Open: upgrade through the training repository's Dependabot pull requests (tag and digest together) |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
@@ -141,3 +153,12 @@ fixed the same day:
     the machines.
 11. **A systemd service has no `$HOME`.** Tools that keep a cache or config
     there (restic, pip, git) need it set explicitly.
+12. **A task delegated to another host keeps the first host's variables.** A
+    connection setting written with `{{ inventory_hostname }}` names the wrong
+    machine. Full runs hid it by reusing a connection that was already open.
+13. **Turning off a key on the server does not untrust it on the clients.** A
+    client that still lists a host's old key accepts a forgery made with it:
+    clean `known_hosts` too.
+14. **Docker gives a container 10 seconds to stop.** A database needs more
+    (`stop_grace_period`), and a restart policy is not proof of a restart:
+    check what is running after a reboot.

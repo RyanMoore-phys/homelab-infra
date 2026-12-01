@@ -106,6 +106,23 @@ and 30 days of root logins) and the GitHub API.
 | Script templates | `make scripts` with the original `${#list[@]}` put back in a copy | the check fails on it ("Missing end of comment tag") |
 | Drift | check mode, all four machines, after the apply | `changed=0` on 4/4 |
 
+### No RSA, and images by digest, 2026-11-30
+
+[ADR-0011](decisions/0011-no-rsa-in-what-the-lab-trusts.md). Applied to node2 first, then the other three.
+
+| Control | Test | Result |
+|---|---|---|
+| No RSA host key offered | `ssh -o HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256` to each machine | "no matching host key type found; their offer: ecdsa-sha2-nistp256,ssh-ed25519", 4/4 |
+| No RSA login key accepted | `sshd -T`; a throwaway RSA-3072 key offered to node2 | no RSA in either effective list, 4/4; the client skipped the key ("not supported by server") and got `Permission denied (publickey)` |
+| Ed25519 still logs in | new connections from the laptop, strict host-key checking | 4/4, with an Ed25519 host key and `mlkem768x25519-sha256` key exchange |
+| No client still trusts an old RSA host key | the four RSA host keys, matched by key, removed from every `known_hosts`; then strict connections | removed: 4 (laptop), 4 (runner's copy), 2 to 4 on each machine, none for root. Afterwards no "host key verification failed" anywhere: laptop 4/4, every machine to every other, runner container 3/3 nodes |
+| apt refuses a weak signing key | the Kubernetes repository alone, in a throwaway folder, under the machine's own rule | key `rsa2048`: "OpenPGP signature verification failed … is not signed" |
+| apt still updates everything else | `apt-get update` on all four | no errors or warnings, 4/4; the Kubernetes source gone, 4/4 |
+| Images pinned by digest | `docker inspect` on node1 | Alertmanager, Prometheus, Grafana, both Python services, Caddy and kiwix run from `@sha256:` references; no version changed |
+| A delegated task checks the right host key | a task on node2 delegated to node1, with no open connection to reuse | before: "REMOTE HOST IDENTIFICATION HAS CHANGED" (node1 checked against node2's key); after the per-host alias: ok, and `make apply LIMIT=node2` exit 0 |
+| Prometheus back, and given time to stop | `docker inspect`; readiness; the watchdog ([PM-005](postmortems/pm-005-prometheus-stopped-after-a-reboot.md)) | stop timeout 120 s; ready with every target up at 02:06 UTC; "Monitoring is back" at 02:07:46 |
+| Drift | check mode, all four machines, after the apply | `changed=0` on 4/4 |
+
 ## Access
 
 | Control | Allowed path (must work) | Refused path (must fail) | Result |

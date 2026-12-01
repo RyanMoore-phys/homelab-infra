@@ -13,6 +13,10 @@ ssh_hardening_settings:
   X11Forwarding: "no"
   PermitRootLogin: prohibit-password
   MaxAuthTries: 3
+  # No RSA host keys or login keys (ADR-0011); kept identical to the role's
+  # defaults.
+  HostKeyAlgorithms: "-rsa-sha2-*,ssh-rsa*"
+  PubkeyAcceptedAlgorithms: "-rsa-sha2-*,ssh-rsa*"
 
 # Where every machine's node exporter reads extra metrics (*.prom files).
 # Roles that report their own state (patching, Slurm, certificates) write here.

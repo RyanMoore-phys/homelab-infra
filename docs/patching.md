@@ -10,7 +10,7 @@ The decision and its trade-offs: [ADR-0008](decisions/0008-unattended-patching-a
 | Reboots that kernel and libc updates need, on the three nodes | `reboot-when-drained.timer` asks Slurm to reboot the node after its running jobs | weekly check (below) |
 | Reboots of the gateway | the owner | `make patch-status` shows when one is waiting |
 | GitHub Actions and the CI's Python tools in this repository | Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml)) | weekly pull requests; nothing changes until one is merged |
-| Monitoring containers on node1 (Grafana, Prometheus, node exporter) and the base images of the training project's Dockerfiles | Dependabot in that project's repository, patch and minor versions only | weekly pull requests; after merging, `docker compose pull && docker compose up -d` on node1 |
+| Monitoring containers on node1 (Grafana, Prometheus, node exporter) and the base images of the training project's Dockerfiles | Dependabot in that project's repository, patch and minor versions only | weekly pull requests; after merging, `docker compose pull && docker compose up -d` on node1. Images are pinned by tag and digest ([ADR-0011](decisions/0011-no-rsa-in-what-the-lab-trusts.md)): an upgrade changes both |
 | The Actions runner program | the runner itself | updates itself when GitHub releases a new version |
 | Held on purpose | NVIDIA driver (gateway), Kubernetes packages | `apt-mark hold`; upgraded by hand after testing |
 | By hand | the deadsnakes Python on the gateway (the training interpreter, changed between runs), node1's reverse proxy and wiki stack (`~/stack`), the exporter stacks on skybot and node2, the runner image's base OS (a rebuild), the Paper server and its plugins, the ISP router's firmware | — |

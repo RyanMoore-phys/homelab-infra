@@ -8,3 +8,9 @@ ssh_hardening_settings:
   X11Forwarding: "no"
   PermitRootLogin: prohibit-password
   MaxAuthTries: 3
+  # RSA is neither offered as a host key nor accepted as a login key
+  # (ADR-0011). Every key in the lab is Ed25519. A leading "-" removes the
+  # listed algorithms from OpenSSH's defaults, so new safe ones still arrive
+  # with updates.
+  HostKeyAlgorithms: "-rsa-sha2-*,ssh-rsa*"
+  PubkeyAcceptedAlgorithms: "-rsa-sha2-*,ssh-rsa*"

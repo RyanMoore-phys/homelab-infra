@@ -3,7 +3,9 @@
 # this Alertmanager over the monitoring stack's network.
 alerting_rules_dir: /srv/monitoring/rules
 alerting_alertmanager_dir: /srv/monitoring/alertmanager
-alerting_alertmanager_image: prom/alertmanager:v0.28.1
+# Pinned by digest as well as tag: Docker runs exactly this image, whatever a
+# registry or the network serves later (ADR-0011). To upgrade, change both.
+alerting_alertmanager_image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
 # The monitoring stack's Docker network, which Prometheus is on.
 alerting_monitor_network: skybot-monitor_default
 # Where ntfy runs (the gateway) and how Alertmanager reaches it: its lab address.

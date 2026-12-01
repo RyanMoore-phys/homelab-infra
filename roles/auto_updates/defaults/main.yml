@@ -27,3 +27,17 @@ auto_updates_reboot: "{{ 'slurm_drain' if ('slurm_nodes' in group_names and 'rou
 # up to two hours, so the nodes do not all drain at once.
 auto_updates_reboot_when: "Sun *-*-* 04:30"
 auto_updates_reboot_spread: 2h
+
+# The weakest key apt accepts on a repository's signature; it refuses anything
+# else (ADR-0011). This is the value Ubuntu's apt already lists as its future
+# default (APT::Key::Assert-Pubkey-Algo::Future). Every repository the lab
+# uses passed it on 2026-11-30.
+auto_updates_min_signing_key: ">=rsa3072,ed25519,ed448"
+
+# Repositories and keys taken off the machines on purpose (roles only add, so
+# retiring one needs this list). Kubernetes: signed with RSA-2048, below the
+# rule above. Its packages stay installed and held; see ADR-0011 before
+# adding it back.
+auto_updates_retired_sources:
+  - /etc/apt/sources.list.d/kubernetes.list
+  - /etc/apt/keyrings/kubernetes-apt-keyring.gpg

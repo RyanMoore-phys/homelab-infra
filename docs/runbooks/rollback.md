@@ -31,3 +31,14 @@ running. To switch off a service a role set up, after the revert:
 | Alertmanager (node1) | `docker compose -f /srv/monitoring/alertmanager/docker-compose.yml down`, then remove the `alerting` block from the training repository's `prometheus.yml` |
 | ntfy and the watchdog (gateway) | `sudo systemctl disable --now ntfy homelab-watchdog.timer`, then `sudo tailscale serve --https=8444 off` |
 | ntfy's version pin (gateway) | `sudo rm /etc/apt/preferences.d/ntfy` (apt then prefers Ubuntu Pro's older build again) |
+
+Changes of 2026-11-30 ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)):
+
+| Change | Undo |
+|---|---|
+| SSH offers and accepts no RSA | remove the `HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms` lines from `ssh_hardening_settings` (both the role's defaults and `playbooks/group_vars/all.yml`), then deploy |
+| Old RSA host keys removed from `known_hosts` | each file has a copy beside it, `known_hosts.bak-20261130` (laptop, each machine's admin account, and the runner's `homelab-runner/private/`, where Ansible's copy is `known_hosts.*~`) |
+| apt refuses signing keys under RSA-3072 | `sudo rm /etc/apt/apt.conf.d/50homelab-signing-keys`, after removing the task from `auto_updates` |
+| Kubernetes repository removed | add it back from pkgs.k8s.io's instructions, after relaxing `auto_updates_min_signing_key` on purpose (its key is RSA-2048) and taking it off `auto_updates_retired_sources` |
+| Images pinned by digest; Prometheus's two-minute stop grace period (node1) | restore `~/skybot-monitor/docker-compose.yml.bak-20261130` or `~/stack/compose.yml.bak-20261130`, then `docker compose up -d` |
+| Per-host `HostKeyAlias` in the inventories | not to be undone: the shared `{{ inventory_hostname }}` form checks the wrong host key on delegated tasks |

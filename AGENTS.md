@@ -93,7 +93,12 @@ After changing `inventory/hosts.ci.yml`, copy it to the runner
   `roles/alerting/files/rules/homelab.yml`, with a case in `homelab_test.yml`
   that fires and one that stays quiet. Run `make rules`.
 * **Shared values live in `playbooks/group_vars/all.yml`.** Ansible reads
-  `group_vars` only beside the inventory or the playbook.
+  `group_vars` only beside the inventory or the playbook. It wins over role
+  defaults: `ssh_hardening_settings` is in both, kept identical.
+* **No RSA, images by digest** ([ADR-0011](docs/decisions/0011-no-rsa-in-what-the-lab-trusts.md)).
+  New keys are Ed25519. An apt repository must sign with RSA-3072 or
+  stronger, or apt refuses it. A container image is written
+  `name:tag@sha256:<digest>`; an upgrade changes both.
 
 ## Common tasks
 
@@ -144,3 +149,11 @@ Each of these cost a failed change. Details are in the
   host's lab address.
 * On a network that overlaps the lab's range, the subnet route loses: reach
   the nodes by jumping through the gateway (`ProxyJump`).
+* A task delegated to another host keeps the first host's variables, so the
+  nodes' `HostKeyAlias` is written per host, never with
+  `{{ inventory_hostname }}`.
+* Turning a key off on a server does not untrust it on clients: clean
+  `known_hosts` too.
+* Docker gives a container 10 seconds to stop; a database needs
+  `stop_grace_period`. After a reboot, check what is running, not the
+  restart policy.
