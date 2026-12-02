@@ -1,0 +1,16 @@
+# gitleaks settings for this repository, read by CI's secret scan (full git
+# history). Every default rule stays on. Allowed: two lines that look like keys
+# but are public by design, the fingerprint of ntfy's apt signing key and the
+# checksum of its key file, which the ntfy role checks the downloaded key
+# against (roles/ntfy/defaults/main.yml). Each is matched by its name and an
+# exact shape (40 or 64 hex digits), so a real secret is still found.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public key fingerprints and checksums"
+regexTarget = "line"
+regexes = [
+  '''ntfy_key_fingerprint: [0-9A-F]{40}\s*$''',
+  '''ntfy_key_sha256: [0-9a-f]{64}\s*$''',
+]

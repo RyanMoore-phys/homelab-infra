@@ -209,5 +209,6 @@ attached; a TV box with its tailnet rule.
 | `scripts/check-private-data.sh` | plant the real inventory as a tracked file | caught addresses, tailnet IPs, email, 3 keys; exit 1 |
 | `scripts/check-workflows.sh` | plant a workflow with `pull_request` + `runs-on: self-hosted` | refused on both rules; exit 1 |
 | gitleaks / detect-secrets | full scan | no secrets (one false positive: a line naming the secret variables) |
+| CI's gitleaks scan (2026-12-02) | CI's exact command (`gitleaks:v8.21.2 detect`, full history) on this Mac, before and after `.gitleaks.toml`; then a planted random "API key" beside the real fingerprint line, outside git | before: 2 findings, `ntfy_key_fingerprint` and `ntfy_key_sha256`, the public fingerprint of ntfy's signing key and its key file's checksum (failing CI since 2026-11-24). After: no leaks in 21 commits; the planted key was still found (1 finding: the fingerprint line allowed, the key not) |
 | ansible-lint | `make lint` | production profile passes |
 | Diagrams | render all 9 Mermaid blocks (Mermaid 11) in GitHub's light and dark themes; inspect for crossings and overlaps | all render; checked in both themes |
