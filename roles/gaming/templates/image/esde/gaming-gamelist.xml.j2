@@ -1,6 +1,8 @@
 {% set help %}STOP GAMING: choose "Stop gaming" and press A. The stream ends and research resumes. (Also: Menu, Quit ES-DE, Yes.)
 
-FROM A GAME BACK TO THIS MENU: press View + Menu together. (PS1, NES, SNES, Game Boy and Genesis now; PS2, GameCube, Wii, DS and PSP once controllers are tested: until then close those from the emulator's own menu.)
+CONTROLS: the "Controls" entries here open each emulator's own settings, to map your keyboard, mouse or controller once.
+
+FROM A GAME BACK TO THIS MENU: press View + Menu together (PS1, NES, SNES, Game Boy and Genesis). Wii and GameCube: Esc, then Yes. PS2, DS and PSP: close the emulator from its own menu until controllers are tested.
 
 MENU CONTROLS: A chooses, B goes back, Menu opens the settings.
 
@@ -22,5 +24,35 @@ FORGOT? Gaming stops by itself {{ gaming_idle_minutes }} minutes after the last 
         <name>How to play and how to stop</name>
         <sortname>1</sortname>
         <desc>{{ help | e }}</desc>
+    </game>
+    <game>
+        <path>./controls-dolphin.sh</path>
+        <name>Controls: Wii and GameCube</name>
+        <sortname>3</sortname>
+        <desc>Opens Dolphin. Controllers, then Wii Remote 1 (Emulated) or GameCube Port 1, then Configure: click a button's box, then press the key, mouse button or controller button you want. The pointer (IR) can follow the mouse. Close Dolphin (File, Exit) to come back. Kept for every Wii and GameCube game.</desc>
+    </game>
+    <game>
+        <path>./controls-retroarch.sh</path>
+        <name>Controls: NES, SNES, Game Boy, GBA, PS1, Genesis</name>
+        <sortname>4</sortname>
+        <desc>Opens RetroArch's menu, shared by these consoles. Settings, Input, Port 1 Controls: choose a button, then press the key or controller button. Quit RetroArch (Main Menu, Quit) to come back; it saves on quitting.</desc>
+    </game>
+    <game>
+        <path>./controls-pcsx2.sh</path>
+        <name>Controls: PS2</name>
+        <sortname>5</sortname>
+        <desc>Opens PCSX2. Settings, Controllers, Controller Port 1: click a button, then press the key or controller button. The first time, its setup asks for the PS2 BIOS folder: /games/library/bios/ps2. Close PCSX2 to come back.</desc>
+    </game>
+    <game>
+        <path>./controls-melonds.sh</path>
+        <name>Controls: DS</name>
+        <sortname>6</sortname>
+        <desc>Opens melonDS. Config, Input and hotkeys: map each DS button to a key or controller button. The mouse is the touch screen. Close melonDS to come back.</desc>
+    </game>
+    <game>
+        <path>./controls-ppsspp.sh</path>
+        <name>Controls: PSP</name>
+        <sortname>7</sortname>
+        <desc>Opens PPSSPP. Settings, Controls, Control mapping: choose a button, then press the key or controller button. Exit from its main menu to come back.</desc>
     </game>
 </gameList>

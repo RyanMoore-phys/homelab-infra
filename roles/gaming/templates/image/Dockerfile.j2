@@ -1,28 +1,80 @@
 # Managed by Ansible (gaming role). The games container (ADR-0012): Sunshine,
 # ES-DE and the emulators, run as an unprivileged user. The display (Xorg) runs
 # on the host; this image holds nothing that needs root at run time.
-FROM {{ gaming_base_image }}
+
+# Dolphin (Wii, GameCube), built from its makers' source at a pinned commit.
+# Ubuntu 26.04's own package is linked at fixed addresses, so the program and
+# Qt disagree on where each signal is: none of its buttons did anything and
+# games stalled at "Starting" (found 2026-12-02). Built here the default way
+# (position-independent); the compilers stay in this stage.
+FROM {{ gaming_base_image }} AS dolphin
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates dbus-x11 pulseaudio pulseaudio-utils unzip matchbox-window-manager \
+      ca-certificates git cmake ninja-build g++ pkg-config binutils \
+      qt6-base-dev qt6-base-private-dev qt6-svg-dev libx11-dev libxrandr-dev libxi-dev \
+      libgl1-mesa-dev libegl1-mesa-dev libudev-dev libevdev-dev libpulse-dev libasound2-dev
+RUN git init -q /src && cd /src && git remote add origin {{ gaming_dolphin_repo }} \
+ && git fetch -q --depth 1 origin {{ gaming_dolphin_commit }} && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "{{ gaming_dolphin_commit }}" \
+ && git submodule update -q --init --recursive --depth 1
+# Dolphin's own bundled libraries, except Qt and the system's display, input
+# and sound; no tests, analytics or updater. Release {{ gaming_dolphin_release }}.
+RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/dolphin \
+      -DUSE_SYSTEM_LIBS=OFF -DUSE_SYSTEM_MBEDTLS=OFF -DUSE_SYSTEM_LIBMGBA=OFF -DENABLE_TESTS=OFF \
+      -DENABLE_LLVM=OFF -DENCODE_FRAMEDUMPS=OFF -DENABLE_ANALYTICS=OFF -DENABLE_AUTOUPDATE=OFF \
+ && nice -n 19 ninja -C /build -j{{ gaming_dolphin_build_jobs }} && ninja -C /build install
+# The fault above must not come back: the program position-independent, and
+# holding no copy of a Qt function (an undefined Qt symbol with an address).
+RUN readelf -h /opt/dolphin/bin/dolphin-emu | grep -q DYN || { echo "Dolphin is not position-independent"; exit 1; }; \
+    if readelf -W --dyn-syms /opt/dolphin/bin/dolphin-emu | awk '$7=="UND" && $2 !~ /^0+$/ && $8 ~ /^_Z.*Q/' | grep -q .; then \
+      echo "Dolphin holds copies of Qt functions"; exit 1; fi
+# The Ubuntu packages its libraries come from, installed in the image below.
+RUN ldd /opt/dolphin/bin/dolphin-emu | awk '/=> \//{print $3}' | sort -u \
+      | xargs realpath | xargs dpkg -S 2>/dev/null | cut -d: -f1 | sort -u > /opt/dolphin/runtime-packages \
+ && test -s /opt/dolphin/runtime-packages
+
+FROM {{ gaming_base_image }}
+ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu installs some emulators (Mupen64Plus) in /usr/games: the games menu must find them there.
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates dbus-x11 pulseaudio pulseaudio-utils unzip matchbox-window-manager zenity \
       libgl1 libegl1 libgles2 libvulkan1 libglu1-mesa libfontconfig1 libxkbcommon-x11-0 libxcb-cursor0 \
       {{ gaming_apt_emulators | join(' ') }} \
  && rm -rf /var/lib/apt/lists/* \
  && dbus-uuidgen > /etc/machine-id
+COPY --from=dolphin /opt/dolphin /opt/dolphin
+RUN apt-get update && apt-get install -y --no-install-recommends $(cat /opt/dolphin/runtime-packages) \
+ && rm -rf /var/lib/apt/lists/*
 COPY downloads/sunshine.deb /tmp/sunshine.deb
 RUN apt-get update && apt-get install -y --no-install-recommends /tmp/sunshine.deb \
  && rm -f /tmp/sunshine.deb && rm -rf /var/lib/apt/lists/*
 # Each AppImage unpacks in its own folder (some leave squashfs-root as a link
-# to the real one), so none needs FUSE at run time.
+# to the real one), so none needs FUSE at run time. Each is started through a
+# small script calling its AppRun by its real path: PPSSPP's AppRun finds its
+# files from the path it was started by, and failed through a symlink (2026-12-02).
 COPY downloads/ /tmp/dl/
 RUN set -e; cd /tmp/dl; unzip -q melonds.zip; mv melonDS*.AppImage melonds.AppImage; \
     for a in esde:ES-DE pcsx2:pcsx2 melonds:melonds ppsspp:ppsspp; do f=${a%%:*}; d=${a##*:}; \
       mkdir /tmp/x-$f; cd /tmp/x-$f; chmod +x /tmp/dl/$f.AppImage; \
       /tmp/dl/$f.AppImage --appimage-extract >/dev/null; mv "$(readlink -f squashfs-root)" /opt/$d; cd /; done; \
-    ln -s /opt/pcsx2/AppRun /usr/local/bin/pcsx2-qt; \
-    ln -s /opt/melonds/AppRun /usr/local/bin/melonDS; \
-    ln -s /opt/ppsspp/AppRun /usr/local/bin/PPSSPPSDL; \
+    for e in pcsx2:pcsx2-qt melonds:melonDS ppsspp:PPSSPPSDL; do d=${e%%:*}; n=${e##*:}; \
+      printf '#!/bin/sh\nexec /opt/%s/AppRun "$@"\n' "$d" > /usr/local/bin/$n; chmod 755 /usr/local/bin/$n; done; \
     rm -rf /tmp/dl /tmp/x-*
+# homelab-game-copy: a game is copied to the gateway's SSD at its first launch,
+# with a progress window (zenity), and played from there (gaming_copies_gb).
+COPY m64p dolphin-emu homelab-game-copy /usr/local/bin/
+RUN chmod 755 /usr/local/bin/m64p /usr/local/bin/dolphin-emu /usr/local/bin/homelab-game-copy
+# Every emulator the games menu uses must be on the search path and start, or the build stops
+# (found 2026-12-02: Dolphin, in /usr/games, was "not found" when launching a Wii game).
+RUN for b in dolphin-emu retroarch pcsx2-qt melonDS PPSSPPSDL mupen64plus m64p sunshine homelab-game-copy zenity; do \
+      command -v "$b" >/dev/null || { echo "not on the search path: $b"; exit 1; }; done; \
+    v=$(QT_QPA_PLATFORM=offscreen HOME=/tmp timeout 10 /opt/dolphin/bin/dolphin-emu --version 2>&1); \
+    echo "$v" | grep -q "{{ gaming_dolphin_commit[:7] }}" || { echo "Dolphin does not start: $v" | tail -n 3; exit 1; }; \
+    for b in retroarch pcsx2-qt melonDS PPSSPPSDL mupen64plus; do \
+      out=$(timeout 10 "$b" --version 2>&1); \
+      if echo "$out" | grep -qE "not found|No such file|error while loading shared libraries"; then \
+        echo "$b does not start: $out" | head -n 3; exit 1; fi; done
 COPY controls/ /opt/homelab/controls/
 COPY esde/ /opt/homelab/esde/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

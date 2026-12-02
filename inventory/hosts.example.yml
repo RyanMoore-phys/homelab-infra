@@ -132,8 +132,11 @@ all:
             - name: games
               path: /srv/games
               # The games share (ADR-0012): every client user is squashed to the share's owner (uid 1500)
+              # The gateway's line is async: with sync, each small save write waited for
+              # the busy hard disk (40 ms each; Brawl's 16 MB save took about 20 minutes,
+              # 2026-12-02). A crash of this server can lose the last seconds of saves.
               clients:
-                - {host: 192.0.2.1, options: "rw,sync,no_subtree_check,all_squash,anonuid=1500,anongid=1500"}   # the gateway, the games container
+                - {host: 192.0.2.1, options: "rw,async,no_subtree_check,all_squash,anonuid=1500,anongid=1500"}   # the gateway, the games container
                 - {host: 192.0.2.12, options: "rw,sync,no_subtree_check,all_squash,anonuid=1500,anongid=1500"}   # node1, RomM
     slurm_nodes:
       vars:

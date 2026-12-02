@@ -12,7 +12,7 @@ afterwards. Why it is built this way: [ADR-0012](../decisions/0012-gaming-mode-o
    research campaign stage or campaign job is running on the gateway).
 2. In Moonlight: **the gateway**, then **Games**. The games menu (ES-DE) opens.
 3. Stop with any of:
-   * **Stop gaming** in the games menu (under "Stop gaming and help");
+   * **Stop gaming** in the games menu (under "Settings and help");
    * **Quit ES-DE** in the games menu's settings;
    * **Quit Game** on Games in Moonlight;
    * **Stop gaming** on the dashboard;
@@ -21,11 +21,20 @@ afterwards. Why it is built this way: [ADR-0012](../decisions/0012-gaming-mode-o
 Stopping resumes the paused research jobs. "PC offline" in Moonlight afterwards
 is expected: Sunshine runs only while gaming mode is on.
 
+**Mapping your keyboard, mouse or controller:** the games menu's **Settings and
+help** has a **Controls** entry for each emulator (Wii and GameCube: Dolphin;
+NES, SNES, Game Boy, GBA, PS1, Genesis: RetroArch; PS2: PCSX2; DS: melonDS;
+PSP: PPSSPP). Each opens that emulator's own settings without a game; map the
+buttons once, close it, and every game on that emulator uses them. They are
+kept on the games share (and in its backups). The menu's own input settings
+only move around the menu.
+
 Controls are on screen under **How to play and how to stop**. In the menu, A
 chooses and B goes back. To leave the stream but keep the game running, hold
 Menu + View + LB + RB on a controller, or Ctrl+Option+Shift+Q (Mac) or
 Ctrl+Alt+Shift+Q (PC). From a game back to the menu: View + Menu (PS1, NES,
-SNES, Game Boy and Genesis so far).
+SNES, Game Boy and Genesis so far); Wii and GameCube: Esc, then Yes (Dolphin's
+own Stop key, which its Hotkey Settings can also put on a controller button).
 
 ## Add games
 
@@ -117,6 +126,23 @@ there.
   none is published), and unpack it in `roles/gaming/templates/image/Dockerfile.j2`.
 * **Which emulator a console uses**, when ES-DE's default is not installed:
   `gaming_esde_emulators`, with the label from ES-DE's systems list.
+* **ES-DE finds an emulator by its own names**, not by the package's: it looks
+  for `dolphin-emu` (a small launcher in the image starts the Dolphin built
+  below) and for `m64p` for N64 (a small launcher starts Ubuntu's `mupen64plus`,
+  in `/usr/games`, which is on the image's search path). Check the names in ES-DE's
+  `resources/systems/linux/es_find_rules.xml` before adding an emulator, and add
+  its command to the build's check in `Dockerfile.j2`: the build stops if any
+  emulator the menu uses is missing (found 2026-12-02: a Wii game reported
+  Dolphin "not found").
+* **Dolphin (Wii, GameCube) is built from its makers' source** in the image
+  build, at the commit in `gaming_dolphin_commit` (`roles/gaming/defaults/main.yml`).
+  Ubuntu 26.04's own package is linked at fixed addresses, so Qt finds none of
+  its signals: no button works and games stall at "Starting" (found
+  2026-12-02). The build stops if that fault comes back. The first build takes
+  about a quarter of an hour on 3 cores (`gaming_dolphin_build_jobs`); later
+  builds reuse Docker's cache. To upgrade: the new release's tag and full
+  commit from Dolphin's tags page on GitHub, in `gaming_dolphin_release` and
+  `gaming_dolphin_commit`.
 
 Then `make check LIMIT=<gateway>` and `make apply LIMIT=<gateway>`: a changed
 image file rebuilds the image (a few minutes). Gaming mode picks it up at the
@@ -139,6 +165,51 @@ real fix. Until then, each of these helped and each is undone in one step:
 Moonlight's statistics (Ctrl+Option+Shift+S) show network latency and frames
 dropped for jitter: compare them before and after a change.
 
+## Loading times and stutter
+
+Measured 2026-12-02 with Wii games, stuttering on the gateway's own monitor as
+well as on the stream: the games share is a laptop hard disk that research also
+writes to. Read from the gateway it gave 45 MB/s, and one read in ten took over
+33 ms (the worst 285 ms, against 17 ms per frame), so games loaded slowly and
+hitched whenever they read the disc during play. The gateway itself was idle:
+no research job ran, and nothing limits the games' CPU or GPU.
+
+* **Game copies on the gateway's SSD.** The first time a Wii or GameCube game
+  is launched, it is copied to the gateway (a "First play of ..." progress
+  window says so) and it is played from the copy after that. The copies live
+  in a file system of their own, `gaming_copies_gb` in size (30 GB; the file
+  `/var/lib/homelab-gaming/copies.img`), so they can never fill the gateway's
+  disk, and nothing on it can be run. When it is full, the least recently
+  played copy goes. A game larger than the space, or any failure, plays from
+  the share as before. Saves and settings are not copied: they stay on the
+  share. Another emulator's launcher can use it the same way, by passing the
+  game through `homelab-game-copy` (as `roles/gaming/files/image/dolphin-emu` does).
+* **Saves stay on the share, which answers the gateway's writes at once**
+  (`async` on the gateway's line of the `games` export). With `sync`, each
+  small save write waited for the busy hard disk (45 ms each): Brawl's first
+  save, a 14.6 MB collection file written a few KB at a time, took 19 minutes
+  and the game looked frozen (2026-12-02). With `async`, such a write takes
+  0.4 ms. Brawl's first save is slow in Dolphin anyway (about two minutes);
+  leave the game running until it ends.
+  The cost: a crash of the share's server can lose the last seconds of saves.
+* **Dolphin compiles shaders in the background:** its Graphics window,
+  General: Shader Compilation **Hybrid Ubershaders** and **Compile Shaders
+  Before Starting** (set 2026-12-02; a fresh home gets them from the image).
+  Without them a game stutters the first time each effect appears.
+
+Measured after the change (2026-12-02): Brawl (7.1 GB) took 157 s to copy
+(43 MB/s, the share busy). The first boot after the shader setting spent 20 s
+compiling shaders, once. With them cached, Brawl showed its first frame 12.7 s
+after launch from the copy, and from the share too while the share's disk was
+quiet: the copy pays off when research keeps that disk busy. Dolphin's own
+files (settings, saves, shader caches) stay on the share, so a start can still
+wait on that disk (one cold start took 27 s before Dolphin's window appeared).
+
+Empty the copies (gaming mode off): `sudo find /var/lib/homelab-gaming/copies/games -mindepth 1 -delete`.
+Remove them for good: `gaming_copies_gb: 0` and apply, which unmounts the file
+system and deletes its file. To change the size, do that first, then apply
+again with the new size.
+
 ## When something goes wrong
 
 | What you see | Why, and what to do |
@@ -147,6 +218,8 @@ dropped for jitter: compare them before and after a change.
 | "The gaming switch on main did not answer" | The page's address is not one the buttons accept: open Grafana by one of the two addresses above |
 | Moonlight: "PC offline" | Gaming mode is off (it stopped, or was never started): press Start |
 | The stream stutters | `tailscale ping <gateway>` from the device: "via DERP" means a relay; check the device's network |
+| "First play of ..." and a progress bar before a Wii or GameCube game | It is being copied to the gateway's SSD, once ([loading times](#loading-times-and-stutter)); later launches start at once |
+| The game also stutters on the gateway's own monitor | Not the stream: see [loading times and stutter](#loading-times-and-stutter) |
 | A research job is marked "affected" | One episode was cut short when it resumed; that seed may not repeat a same-seed run exactly. The log names it |
 | The phone says "jobs still suspended after gaming ended" | The switch could not resume them; it retries every minute. By hand: `sudo homelab-gaming status`, then `sudo scontrol resume <job>` |
 
@@ -156,6 +229,15 @@ status`. Logs on the gateway: `/var/log/homelab-gaming.log` (the switch),
 `/var/lib/homelab-gaming/sunshine/sunshine.log` (Sunshine),
 `/var/log/homelab-gaming-Xorg.log` (the display). ES-DE's log is on the share,
 `/srv/games/home/ES-DE/logs/es_log.txt`.
+
+Sunshine's folder (pairings, its keys, its logs) is a 64 MB file system of its
+own, `/var/lib/homelab-gaming/sunshine.img`, mounted at
+`/var/lib/homelab-gaming/sunshine` (2026-12-02): the container cannot fill the
+gateway's disk through it. When it was made, the old folder was kept as
+`sunshine.before-fixed-size` (root's only; it holds Sunshine's keys): once
+Moonlight still connects without pairing again, delete it with
+`sudo rm -rf /var/lib/homelab-gaming/sunshine.before-fixed-size`. The role
+moves the folder only while gaming mode is off, and says so if it is on.
 
 To try the container without pausing Slurm (for a test, never for play):
 `sudo systemctl start homelab-gaming-display`, then

@@ -130,18 +130,41 @@
     - {src: image/esde/gaming-gamelist.xml.j2, dest: esde/gamelists/gaming/gamelist.xml}
     - {src: image/esde/es_settings.xml.j2, dest: esde/es_settings.xml}
     - {src: image/esde/retroarch.cfg.j2, dest: esde/retroarch.cfg}
+    - {src: image/esde/dolphin-gfx.ini.j2, dest: esde/dolphin-gfx.ini}
   loop_control:
     label: "{{ item.dest }}"
   register: gaming_files
   when: not (ansible_check_mode and gaming_build_dirs is changed)
 
-- name: Copy the help entry's script
+- name: Copy the Wii and GameCube launcher and the game-copy helper it uses
   ansible.builtin.copy:
-    src: image/controls/how-to.sh
-    dest: "{{ gaming_build_dir }}/controls/how-to.sh"
+    src: "image/{{ item }}"
+    dest: "{{ gaming_build_dir }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
+  loop: [dolphin-emu, homelab-game-copy]
+  register: gaming_dolphin
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: Copy the N64 launcher (ES-DE's name for Mupen64Plus)
+  ansible.builtin.copy:
+    src: image/m64p
+    dest: "{{ gaming_build_dir }}/m64p"
+    owner: root
+    group: root
+    mode: "0644"
+  register: gaming_m64p
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: Copy the help and controls entries' scripts
+  ansible.builtin.copy:
+    src: "image/controls/{{ item }}"
+    dest: "{{ gaming_build_dir }}/controls/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [how-to.sh, controls-dolphin.sh, controls-retroarch.sh, controls-pcsx2.sh, controls-melonds.sh, controls-ppsspp.sh]
   register: gaming_howto
   when: not (ansible_check_mode and gaming_build_dirs is changed)
 
@@ -165,16 +188,105 @@
   failed_when: false
   check_mode: false
 
+# Compiling Dolphin takes about a quarter of an hour the first time (later
+# builds reuse Docker's cache): run in the background on the host, so a dropped
+# connection does not end it, and checked every 30 seconds.
 - name: Build the games image (when its files changed or it is missing)
   ansible.builtin.command:
     cmd: docker build --network host --pull=false -t {{ gaming_image }} .
     chdir: "{{ gaming_build_dir }}"
+  async: 7200
+  poll: 30
   changed_when: true
   when: >-
     not ansible_check_mode and (gaming_image_check.rc != 0 or gaming_dl is changed or gaming_files is changed
-    or gaming_howto is changed or gaming_alt is changed)
+    or gaming_howto is changed or gaming_alt is changed or gaming_m64p is changed or gaming_dolphin is changed)
+
+# --- Copies of games on this machine's SSD (gaming_copies_gb) ----------------
+# One file holding a fixed-size file system: what the container writes there
+# can never fill this machine's disk, and nothing on it can be run. Made once;
+# the copies in it are disposable. gaming_copies_gb: 0 unmounts and deletes it.
+- name: Set aside the space for game copies (once)
+  ansible.builtin.command:
+    cmd: fallocate -l {{ gaming_copies_gb }}G {{ gaming_copies_file }}
+    creates: "{{ gaming_copies_file }}"
+  register: gaming_copies_new
+  when: gaming_copies_gb | int > 0
+
+- name: Make its file system (only right after the space was set aside)
+  ansible.builtin.command: mkfs.ext4 -q -F -m 0 -L gamecopies {{ gaming_copies_file }}
+  changed_when: true
+  when: gaming_copies_gb | int > 0 and gaming_copies_new is changed and not ansible_check_mode
+
+- name: Make its mount point (root's, so nothing is written there unmounted)
+  ansible.builtin.file:
+    path: "{{ gaming_copies_mount }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: gaming_copies_gb | int > 0
+
+- name: Mount it at boot, with nothing on it runnable
+  ansible.posix.mount:
+    path: "{{ gaming_copies_mount }}"
+    src: "{{ gaming_copies_file }}"
+    fstype: ext4
+    opts: loop,nodev,nosuid,noexec,nofail
+    state: "{{ 'mounted' if gaming_copies_gb | int > 0 else 'absent' }}"
+
+- name: Give the games user its folder in it
+  ansible.builtin.file:
+    path: "{{ gaming_copies_mount }}/games"
+    state: directory
+    owner: "{{ gaming_uid }}"
+    group: "{{ gaming_gid }}"
+    mode: "0700"
+  when: gaming_copies_gb | int > 0 and not (ansible_check_mode and gaming_copies_new is changed)
+
+- name: Delete the space for game copies (gaming_copies_gb is 0)
+  ansible.builtin.file:
+    path: "{{ gaming_copies_file }}"
+    state: absent
+  when: gaming_copies_gb | int == 0
 
 # --- Sunshine's state (pairings, keys) stays on this machine, never on the share
+# Its folder is a fixed-size file system of its own (gaming_sunshine_mb), so the
+# container cannot fill this machine's disk through it. Made once, with gaming
+# mode off: the folder's files are moved in and checked byte for byte, and the
+# old folder is kept beside it, root's only, until deleted by hand (runbook).
+- name: See whether Sunshine's file system exists
+  ansible.builtin.stat:
+    path: "{{ gaming_sunshine_file }}"
+  register: gaming_sunshine_img
+
+- name: See whether the games container is running
+  ansible.builtin.command: docker ps -q --filter name=^homelab-games$
+  register: gaming_running
+  changed_when: false
+  check_mode: false
+  when: not gaming_sunshine_img.stat.exists
+
+- name: Refuse to move Sunshine's folder while gaming mode is on
+  ansible.builtin.fail:
+    msg: Sunshine is running. Stop gaming mode (sudo homelab-gaming off), then apply again.
+  when: not gaming_sunshine_img.stat.exists and gaming_running.stdout | length > 0 and not ansible_check_mode
+
+- name: Move Sunshine's folder into a fixed-size file system (once)
+  ansible.builtin.script:
+    cmd: >-
+      fixed-size-folder.sh {{ gaming_sunshine_dir }} {{ gaming_sunshine_file }}
+      {{ gaming_sunshine_mb }} {{ gaming_uid }} {{ gaming_gid }}
+    creates: "{{ gaming_sunshine_file }}"
+
+- name: Mount Sunshine's file system at boot, with nothing on it runnable
+  ansible.posix.mount:
+    path: "{{ gaming_sunshine_dir }}"
+    src: "{{ gaming_sunshine_file }}"
+    fstype: ext4
+    opts: loop,nodev,nosuid,noexec,nofail
+    state: mounted
+
 - name: Make Sunshine's folders
   ansible.builtin.file:
     path: "{{ item.path }}"

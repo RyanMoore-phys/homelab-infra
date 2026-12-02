@@ -187,3 +187,18 @@ fixed the same day:
     files readable (`chmod -R a+rX`).
 20. **Slurm keeps a drain reason after an undrain** if jobs ran during the
     drain: compare the reason, not only the state, before undoing a drain.
+21. **A container's shared memory is 64 MB unless set.** Emulators keep the
+    console's memory there: Dolphin died with a bus error on a Wii game until
+    the games container got `shm_size: 2g`.
+22. **A distribution's package can be built wrong for its own libraries.**
+    Ubuntu 26.04's Dolphin is linked at fixed addresses, so it and Qt disagree
+    on where each signal is ("signal not found"): menus opened but no button
+    did anything, and games stalled at "Starting". A menu opening is no proof
+    that clicks work; read the program's own output. Dolphin is now built from
+    source, and the build checks for the fault.
+23. **In bash 5.2 and later, `&` in `${var//pattern/replacement}` means the
+    matched text.** Escaping a name for markup with `${n//</&lt;}` gave
+    `<lt;`; write `\&lt;`. Escaping `&` itself happened to come out right,
+    which hid it. zenity reads its progress text as markup and silently skips
+    a line that is not valid, so the window would have shown no progress for a
+    game with `<` in its name (found 2026-12-02, before any such game existed).

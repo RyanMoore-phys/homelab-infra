@@ -89,5 +89,16 @@ warning that leaves in the job's log and marks the job "affected" or "clean".
   otherwise keeps out; accepted because the stream travels inside Tailscale.
 * The buttons' token is in the deployed dashboard file on node1, readable by
   its owner and Grafana only.
+* Dolphin is compiled from its makers' source in the image build, because
+  Ubuntu 26.04's package is broken (2026-12-02). It is pinned by commit, not by
+  a published checksum; the compilers stay in a build stage, out of the image;
+  the first build takes about a quarter of an hour on the gateway.
+* Wii and GameCube games are copied to the gateway's SSD at their first launch
+  and played from there (2026-12-02): the games share is a laptop hard disk
+  that research also writes to, and games loaded slowly and hitched. The
+  copies sit in a fixed-size file system (30 GB) with nothing runnable on it,
+  so the container cannot fill the router's disk through it; saves stay on
+  the share. Sunshine's folder became a fixed-size file system too (64 MB,
+  2026-12-02), moved once with gaming mode off.
 * The PS2, GameCube, Wii, DS and PSP emulators still need their "back to the
   menu" controller combination set and tested with a controller.

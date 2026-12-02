@@ -1,0 +1,85 @@
+#!/bin/bash
+# Managed by Ansible (gaming role). Prints the path a game should be played
+# from. The games share is a busy laptop hard disk (45 MB/s, one read in ten
+# over 33 ms, measured 2026-12-02): games loaded slowly and hitched. So a game
+# is copied to the gateway's SSD (/copies, a fixed-size file system) the first
+# time it is launched, with a progress window, and played from the copy after
+# that. When space runs out, the least recently played copies go first. If
+# anything fails, it prints the original path: the game plays from the share.
+# Usage: homelab-game-copy <path of a game on the share>
+set -u
+src=${1:-}
+share=/games/library/roms
+copies=/copies
+
+use() { printf '%s\n' "$1"; exit 0; }
+say() { echo "homelab-game-copy: $*" >&2; }
+
+case "$src" in "$share"/*) ;; *) use "$src" ;; esac
+[ -f "$src" ] || use "$src"
+if [ ! -d "$copies" ] || [ ! -w "$copies" ]; then say "no copies folder: playing from the share"; use "$src"; fi
+
+dst="$copies/${src#"$share"/}"
+part="$dst.part"
+read -r size mtime < <(stat -c '%s %Y' -- "$src") || use "$src"
+
+# A copy is current when it has the original's size and time.
+if [ -f "$dst" ] && [ "$(stat -c '%s %Y' -- "$dst")" = "$size $mtime" ]; then
+  touch -a -- "$dst"    # when it was last played: the oldest goes first
+  use "$dst"
+fi
+
+# Make room: unfinished copies first, then the least recently played.
+find "$copies" -type f -name '*.part' -delete 2>/dev/null
+rm -f -- "$dst"
+need=$((size + 64 * 1024 * 1024))
+free_bytes() { df -B1 --output=avail "$copies" | tail -n 1 | tr -d ' '; }
+total=$(df -B1 --output=size "$copies" | tail -n 1 | tr -d ' ')
+if [ "$need" -gt "$total" ]; then say "larger than the copies folder: playing from the share"; use "$src"; fi
+while [ "$(free_bytes)" -lt "$need" ]; do
+  oldest=$(find "$copies" -type f -printf '%A@\t%p\n' | sort -n | head -n 1 | cut -f 2-)
+  [ -n "$oldest" ] || break
+  say "removing the least recently played copy: $oldest"
+  rm -f -- "$oldest"
+done
+if [ "$(free_bytes)" -lt "$need" ]; then say "no room: playing from the share"; use "$src"; fi
+
+# Copy, with a progress window on the screen (and so on the stream), drawn
+# three times its size and in large type so it can be read on a TV across a
+# room. zenity reads its text as markup, and a line that is not valid markup
+# is silently skipped: the name's & < > are escaped (both found 2026-12-02).
+mkdir -p -- "$(dirname -- "$dst")" || use "$src"
+name=$(basename -- "$src"); name=${name%.*}
+[ "${#name}" -gt 48 ] && name="${name:0:45}..."
+# Each & is escaped: since bash 5.2 a bare & in the replacement stands for the
+# matched text, so "&lt;" came out as "<lt;" (bash 5.3 in the image, 2026-12-02).
+label=${name//&/\&amp;}; label=${label//</\&lt;}; label=${label//>/\&gt;}
+big() { printf '<span size="x-large">%s</span>' "$1"; }
+cp --preserve=timestamps -- "$src" "$part" &
+cp_pid=$!
+(
+  while kill -0 "$cp_pid" 2>/dev/null; do
+    copied=$(stat -c %s -- "$part" 2>/dev/null || echo 0)
+    echo $((copied * 100 / (size + 1)))
+    # zenity turns the two characters \n into a line break.
+    printf '# %s\\n%s\n' "$(big "Copying <b>$label</b> to the SSD")" \
+      "$(big "The first time only: $((copied / 1048576)) of $((size / 1048576)) MB")"
+    sleep 1
+  done
+  echo 100
+) | GDK_SCALE=3 GSK_RENDERER=cairo NO_AT_BRIDGE=1 zenity --progress --auto-close --no-cancel \
+      --title="First play of $name" --text="$(big "Copying <b>$label</b> to the SSD")" 2>/dev/null &
+window=$!
+wait "$cp_pid"
+rc=$?
+# The window closes by itself at 100 %; never let it hold the game back.
+for _ in 1 2 3 4 5; do kill -0 "$window" 2>/dev/null || break; sleep 1; done
+kill "$window" 2>/dev/null
+
+if [ "$rc" -eq 0 ] && [ "$(stat -c '%s %Y' -- "$part" 2>/dev/null)" = "$size $mtime" ] && mv -f -- "$part" "$dst"; then
+  touch -a -- "$dst"
+  use "$dst"
+fi
+say "the copy failed: playing from the share"
+rm -f -- "$part"
+use "$src"

@@ -62,6 +62,12 @@ gaming_group: gamelib
 gaming_image: homelab/gaming:current
 gaming_build_dir: /var/lib/homelab-gaming/build
 gaming_sunshine_dir: /var/lib/homelab-gaming/sunshine
+# Sunshine's folder is a fixed-size file system of its own (one file, mounted at
+# boot at the folder's path): the container writes there, and must not be able
+# to fill this machine's disk (2026-12-02). Its pairings, keys and logs (which
+# rotate) used 112 KB; 64 MB leaves about 55 MB.
+gaming_sunshine_mb: 64
+gaming_sunshine_file: /var/lib/homelab-gaming/sunshine.img
 gaming_x_dir: /run/homelab-gaming-x
 gaming_games_share: /srv/games
 # HOME in the container: emulator settings, saves and ES-DE's lists live on the
@@ -88,9 +94,31 @@ gaming_downloads:
     url: https://github.com/hrydgard/ppsspp/releases/download/v1.20.4/PPSSPP-v1.20.4-anylinux-x86_64.AppImage
     sha256: 661c098e6b7f7610171a57b7c533ce8bba6f2312b71e76d61e850461973eba21
 
+# Dolphin (Wii, GameCube) is built from its makers' source in the image build:
+# Ubuntu 26.04's own package is linked so that Qt finds none of its signals, and
+# none of its buttons work (found 2026-12-02). Pinned by the release's full
+# commit; its submodules are pinned by that commit. The first build took 13
+# minutes on the gateway (2026-12-02), at low priority with this many jobs.
+gaming_dolphin_repo: https://github.com/dolphin-emu/dolphin.git
+gaming_dolphin_release: 2609b
+gaming_dolphin_commit: 3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3
+gaming_dolphin_build_jobs: 3
+
+# Copies of games on this machine's SSD. The games share is a laptop hard disk
+# that research also writes to: reads from it ran at 45 MB/s, and one in ten
+# took over 33 ms (the worst 285 ms, against 17 ms per frame), so games loaded
+# slowly and hitched when they streamed (measured 2026-12-02). A game is copied
+# here the first time it is launched, with a progress window, and played from
+# the copy after that; the least recently played copy goes when space runs out.
+# A fixed-size file system (one file, mounted at boot), so neither the copies
+# nor anything else the games container writes there can fill this machine's
+# disk. To change its size: remove it (gaming runbook) and apply again.
+gaming_copies_gb: 30
+gaming_copies_file: /var/lib/homelab-gaming/copies.img
+gaming_copies_mount: /var/lib/homelab-gaming/copies
+
 # Emulators from Ubuntu's own archive (signed by Ubuntu, patched on rebuild).
 gaming_apt_emulators:
-  - dolphin-emu
   - retroarch
   - libretro-beetle-psx
   - libretro-snes9x
@@ -98,6 +126,13 @@ gaming_apt_emulators:
   - libretro-gambatte
   - libretro-mgba
   - libretro-genesisplusgx
+  # N64: Mupen64Plus with its plugins (no N64 RetroArch core in Ubuntu 26.04).
+  - mupen64plus-ui-console
+  - mupen64plus-audio-sdl
+  - mupen64plus-input-sdl
+  - mupen64plus-rsp-hle
+  - mupen64plus-video-glide64mk2
+  - mupen64plus-video-rice
 
 # The emulator ES-DE uses for each console, where its own default is not
 # installed (labels as in ES-DE's es_systems.xml).
@@ -108,6 +143,7 @@ gaming_esde_emulators:
   nds: melonDS (Standalone)
   psp: PPSSPP (Standalone)
   nes: Nestopia UE
+  n64: Mupen64Plus (Standalone)
 
 # --- The Start/Stop buttons' service (ADR-0012) -------------------------------
 # Listens on this machine only; the router role publishes it to the tailnet

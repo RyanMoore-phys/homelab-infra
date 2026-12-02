@@ -1,0 +1,7 @@
+#!/bin/sh
+# Managed by Ansible (gaming role). The games menu (ES-DE) starts N64 games as
+# "m64p --nogui <game>", the name and flag of the m64p front end. Ubuntu ships
+# Mupen64Plus's console front end instead; this passes the game to it,
+# full screen (Esc quits back to the menu).
+[ "$1" = "--nogui" ] && shift
+exec /usr/games/mupen64plus --fullscreen "$@"

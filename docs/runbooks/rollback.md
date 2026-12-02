@@ -54,3 +54,7 @@ Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gatew
 | Published ports 8445 (RomM) and 8446 (Start/Stop) | remove them from `router_tailscale_serve`, then on the gateway `sudo tailscale serve --https=8445 off` and `--https=8446 off` (the role only adds) |
 | The Gaming dashboard | delete `homelab-gaming.json` from the dashboards folder on node1 |
 | The GamingLeftJobsSuspended alert | remove the rule and its tests, then deploy the monitoring host |
+| Game copies on the gateway's SSD (2026-12-02) | `gaming_copies_gb: 0` in the gaming role's defaults, then apply: it unmounts the copies' file system and deletes its 30 GB file; games play from the share |
+| Sunshine's folder in a fixed-size file system (2026-12-02) | gaming mode off; take the four Sunshine file-system tasks out of `roles/gaming/tasks/container.yml`; on the gateway `sudo umount /var/lib/homelab-gaming/sunshine`, remove its line from `/etc/fstab`, `sudo rmdir` the folder and rename `sunshine.before-fixed-size` back (owner 1500, mode 0700; if it was deleted, mount `sunshine.img` elsewhere and copy the files out), then delete `sunshine.img` |
+| The games share exported `async` to the gateway (2026-12-02) | `sync` again on the gateway's line of the `games` export in the inventory, then deploy the NFS server (it runs `exportfs -ra`; mounts carry on) |
+| Dolphin's shader settings (2026-12-02) | Dolphin's Graphics window, or restore `~/.config/dolphin-emu/GFX.ini.bak-20261202` in the games share's home |

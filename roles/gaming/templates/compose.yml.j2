@@ -30,5 +30,14 @@ services:
       - {{ gaming_sunshine_dir }}:/config
       - {{ gaming_games_share }}:/games
       - {{ gaming_request_dir }}:{{ gaming_request_dir }}
+{% if gaming_copies_gb | int > 0 %}
+      # Copies of games on this machine's SSD, in a fixed-size file system
+      # (gaming_copies_gb). Not mounted: Docker makes an empty folder owned by
+      # root here, the user cannot write to it, and games play from the share.
+      - {{ gaming_copies_mount }}/games:/copies
+{% endif %}
     mem_limit: 6g
+    # Emulators keep the console's memory in shared memory; Docker's default 64 MB
+    # made Dolphin die with a bus error (found 2026-12-02 with a Wii game).
+    shm_size: 2g
     restart: "no"

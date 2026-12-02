@@ -1,0 +1,24 @@
+#!/bin/sh
+# Managed by Ansible (gaming role). The games menu (ES-DE) finds Dolphin by this
+# name: "dolphin-emu -b -e <game>" plays a Wii or GameCube game, and without a
+# game it opens Dolphin's settings. Dolphin is built from source into
+# /opt/dolphin: Ubuntu's own package is broken (none of its buttons worked and
+# games stalled at "Starting", found 2026-12-02). In a game, Esc asks to stop;
+# Yes closes Dolphin (-b) and the menu returns. The game itself is played from
+# its copy on the gateway's SSD (homelab-game-copy), made at its first launch.
+n=$#
+next=
+for a in "$@"; do
+  if [ -n "$next" ]; then
+    c=$(homelab-game-copy "$a") && [ -n "$c" ] && a=$c
+    next=
+  else
+    case "$a" in
+      -e|--exec) next=1 ;;
+      --exec=*) c=$(homelab-game-copy "${a#--exec=}") && [ -n "$c" ] && a="--exec=$c" ;;
+    esac
+  fi
+  set -- "$@" "$a"
+done
+shift "$n"
+exec /opt/dolphin/bin/dolphin-emu "$@"

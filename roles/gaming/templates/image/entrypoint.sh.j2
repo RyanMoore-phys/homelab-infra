@@ -28,6 +28,12 @@ if [ ! -e "$HOME/.config/retroarch/retroarch.cfg" ]; then
   mkdir -p "$HOME/.config/retroarch"
   cp "$SEED/retroarch.cfg" "$HOME/.config/retroarch/"
 fi
+# Dolphin: Hybrid Ubershaders and "Compile Shaders Before Starting", so a game
+# does not stutter while each new effect's shader is compiled (2026-12-02).
+if [ ! -e "$HOME/.config/dolphin-emu/GFX.ini" ]; then
+  mkdir -p "$HOME/.config/dolphin-emu"
+  cp "$SEED/dolphin-gfx.ini" "$HOME/.config/dolphin-emu/GFX.ini"
+fi
 
 eval "$(dbus-launch --sh-syntax)"
 # A window manager hands the keyboard back to the games menu when a game's
