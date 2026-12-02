@@ -34,6 +34,13 @@ if [ ! -e "$HOME/.config/dolphin-emu/GFX.ini" ]; then
   mkdir -p "$HOME/.config/dolphin-emu"
   cp "$SEED/dolphin-gfx.ini" "$HOME/.config/dolphin-emu/GFX.ini"
 fi
+# melonDS saves next to the game unless told otherwise, and the games are
+# read-only here: its saves, states and cheats go in the home (2026-12-02).
+mkdir -p "$HOME/.local/share/melonDS/saves" "$HOME/.local/share/melonDS/states" "$HOME/.local/share/melonDS/cheats"
+if [ ! -e "$HOME/.config/melonDS/melonDS.toml" ]; then
+  mkdir -p "$HOME/.config/melonDS"
+  cp "$SEED/melonDS.toml" "$HOME/.config/melonDS/melonDS.toml"
+fi
 
 eval "$(dbus-launch --sh-syntax)"
 # A window manager hands the keyboard back to the games menu when a game's

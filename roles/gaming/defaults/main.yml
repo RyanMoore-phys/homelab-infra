@@ -69,6 +69,13 @@ gaming_sunshine_dir: /var/lib/homelab-gaming/sunshine
 gaming_sunshine_mb: 64
 gaming_sunshine_file: /var/lib/homelab-gaming/sunshine.img
 gaming_x_dir: /run/homelab-gaming-x
+# The display always has a monitor on this port: a fixed 1920x1080 60 Hz
+# description (EDID, roles/gaming/files/edid-1080p60.bin), used whether or not
+# one is plugged in, so Sunshine always has a screen to capture. With no
+# monitor attached, the display had none and Moonlight showed error 503
+# (2026-12-02). DFP-0 is the HDMI port the monitor was on.
+gaming_display_port: DFP-0
+gaming_display_edid: /etc/homelab-gaming/edid-1080p60.bin
 gaming_games_share: /srv/games
 # HOME in the container: emulator settings, saves and ES-DE's lists live on the
 # share, so they are backed up and survive rebuilds.

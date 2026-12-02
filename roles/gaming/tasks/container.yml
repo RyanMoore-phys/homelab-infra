@@ -131,6 +131,7 @@
     - {src: image/esde/es_settings.xml.j2, dest: esde/es_settings.xml}
     - {src: image/esde/retroarch.cfg.j2, dest: esde/retroarch.cfg}
     - {src: image/esde/dolphin-gfx.ini.j2, dest: esde/dolphin-gfx.ini}
+    - {src: image/esde/melonDS.toml.j2, dest: esde/melonDS.toml}
   loop_control:
     label: "{{ item.dest }}"
   register: gaming_files
@@ -339,6 +340,14 @@
   when: not ansible_check_mode and gaming_creds_check.rc != 0
 
 # --- The display, on the host -------------------------------------------------
+- name: Give the display its fixed 1080p60 monitor description
+  ansible.builtin.copy:
+    src: edid-1080p60.bin
+    dest: "{{ gaming_display_edid }}"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Write the display's settings
   ansible.builtin.template:
     src: xorg.conf.j2

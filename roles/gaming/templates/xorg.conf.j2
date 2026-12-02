@@ -23,6 +23,10 @@ Section "Device"
     Driver "nvidia"
     BusID "{{ gaming_gpu_busid }}"
     Option "AllowEmptyInitialConfiguration" "true"
+    # Always a 1920x1080 60 Hz monitor on {{ gaming_display_port }}, plugged in or not, so
+    # Sunshine has a screen to capture (with none: Moonlight error 503, 2026-12-02).
+    Option "ConnectedMonitor" "{{ gaming_display_port }}"
+    Option "CustomEDID" "{{ gaming_display_port }}:{{ gaming_display_edid }}"
 EndSection
 
 Section "Screen"

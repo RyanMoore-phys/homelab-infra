@@ -68,52 +68,80 @@ To unpair a device (lost, sold, or suspected compromised): the same page,
 
 ## A TV box on the tailnet
 
-A TV or streaming box is less trusted than the owner's own devices. Before it
-joins the tailnet, add an access rule that tags it and lets it reach Sunshine
-on the gateway and nothing else. Without the rule it reaches every lab port
-through the subnet route, and the lab sees its traffic as the gateway's,
-NFS exports included.
+A TV or streaming box is treated as compromised from the day it arrives:
+cheap Android sticks have shipped with malware installed at the factory (the
+FBI's BADBOX 2.0 warning, 2025). It may reach Sunshine on the gateway and
+nothing else. Without the rule below it would reach every lab port through the
+subnet route, and the lab would see its traffic as the gateway's, NFS exports
+included. In this order:
 
-In the Tailscale admin console, **Access controls**: replace the default
-"everyone reaches everything" rule with the lines below, keeping one line like
-the second for each tag you already use. `hosts` holds the gateway's tailnet
-address (admin console, **Machines**); it stays there, not in this repository.
+1. **Device approval on** (admin console, **Settings**, **Device management**,
+   *Manually approve new devices*). A new device then reaches nothing until it
+   is approved, so the box is tagged before it can reach anything.
+2. **The access rule** (admin console, **Access controls**, the JSON editor).
+   The box's lines below are added; every existing rule and section stays as
+   it is. Existing tags get no new lines: that would widen their access. One
+   exception: a rule whose `src` is `"*"` (everyone, tagged devices included,
+   as in Tailscale's starting policy) would let the box reach everything;
+   change that `"*"` to `"autogroup:member"` (your own devices, as before), and
+   give any tag that relied on it a rule of its own. `hosts` holds the
+   gateway's tailnet address and `tests` names lab addresses; both stay in
+   the admin console, not in this repository. Saving runs the tests: the file
+   is refused if one fails.
+3. **An auth key that tags the box** (**Settings**, **Keys**, *Generate auth
+   key*): not reusable, expiring in 1 day, not ephemeral, not pre-approved,
+   tag `tag:gaming-client`.
+4. **The box:** in the TV's HDMI input with its own power supply, never plugged
+   into a lab machine; on the router's guest Wi-Fi if it has one (5 GHz). It
+   needs Android 8.0 or later (Tailscale's minimum). Tailscale and Moonlight
+   come from its Play Store, or without one, `adb install` from a laptop with
+   the APKs from Tailscale's package page and Moonlight's GitHub releases only;
+   network debugging off again afterwards.
+5. **Join:** in Tailscale on the box, log in with the auth key if the app offers
+   it. If it only offers a code, log in that way, then at once **Machines**, the
+   box, **Edit ACL tags**: `tag:gaming-client`. Only then **Approve** it.
+6. **Check** on the gateway: `tailscale status` lists the box as
+   `tag:gaming-client`, and `tailscale ping <box>` says "direct". "via DERP" is
+   a relay (more delay): a guest network can block the direct path; choose
+   between the delay and the main network (the rule still holds the box).
+7. **Pair** it (above), adding the gateway in Moonlight by its tailnet address.
 
 ```jsonc
-{
-  "tagOwners": {
-    "tag:gaming-client": ["autogroup:admin"]
+// Added to the existing policy file; "..." stands for what is already there.
+"tagOwners": {
+  // ...
+  "tag:gaming-client": ["autogroup:admin"],
+},
+"hosts": {
+  "gaming-gateway": "<the gateway's tailnet IPv4 address>",
+},
+"acls": [
+  // ...
+  // A TV box: Sunshine on the gateway, nothing else.
+  {"action": "accept", "src": ["tag:gaming-client"], "proto": "tcp", "dst": ["gaming-gateway:47984,47989,48010"]},
+  {"action": "accept", "src": ["tag:gaming-client"], "proto": "udp", "dst": ["gaming-gateway:47998-48000,48010"]},
+],
+// Checked by Tailscale when you save: the file is refused if these fail.
+"tests": [
+  {
+    "src": "tag:gaming-client",
+    "proto": "tcp",
+    "accept": ["gaming-gateway:47989"],
+    "deny": ["gaming-gateway:22", "gaming-gateway:8443", "gaming-gateway:8445",
+             "gaming-gateway:8446", "gaming-gateway:47990",
+             "<the gateway's lab address>:22", "<the NFS server's lab address>:2049"],
   },
-  "hosts": {
-    "gaming-gateway": "<the gateway's tailnet IPv4 address>"
-  },
-  "acls": [
-    // Your own devices: everything, as before.
-    {"action": "accept", "src": ["autogroup:member"], "dst": ["*:*"]},
-    // One line like this per tag already in use, so those devices keep their access.
-    {"action": "accept", "src": ["tag:<existing>"], "dst": ["*:*"]},
-    // A TV box: Sunshine on the gateway, nothing else.
-    {"action": "accept", "src": ["tag:gaming-client"], "proto": "tcp", "dst": ["gaming-gateway:47984,47989,48010"]},
-    {"action": "accept", "src": ["tag:gaming-client"], "proto": "udp", "dst": ["gaming-gateway:47998-48000,48010"]}
-  ],
-  // Checked by Tailscale when you save: the rule is refused if these fail.
-  "tests": [
-    {
-      "src": "tag:gaming-client",
-      "proto": "tcp",
-      "accept": ["gaming-gateway:47989"],
-      "deny": ["gaming-gateway:22", "gaming-gateway:8443", "gaming-gateway:8445", "gaming-gateway:8446", "gaming-gateway:47990"]
-    }
-  ]
-}
+  {"src": "tag:gaming-client", "proto": "udp", "accept": ["gaming-gateway:47998"]},
+],
 ```
 
-Then install Tailscale and Moonlight on the box, tag it `tag:gaming-client`
-(**Machines**, the box, **Edit ACL tags**), pair it (above), and check from it:
-`tailscale ping <gateway>` says "direct" (a relay adds delay), and Moonlight
-streams. Before moving the lab to another site: wire the gateway's internet
-connection (streaming over Wi-Fi adds jitter) and run `tailscale netcheck`
-there.
+If the box is compromised it can still talk to Sunshine while gaming mode is
+on (an unprivileged container, where the games are read-only and the saves are
+writable and backed up nightly) and reach other devices on its home network.
+To remove it: **Machines**, the box, **Remove**, and unpair it in Sunshine.
+
+Before moving the lab to another site: wire the gateway's internet connection
+(streaming over Wi-Fi adds jitter) and run `tailscale netcheck` there.
 
 ## Add a console or an emulator
 
@@ -218,6 +246,7 @@ again with the new size.
 | "The gaming switch on main did not answer" | The page's address is not one the buttons accept: open Grafana by one of the two addresses above |
 | Moonlight: "PC offline" | Gaming mode is off (it stopped, or was never started): press Start |
 | The stream stutters | `tailscale ping <gateway>` from the device: "via DERP" means a relay; check the device's network |
+| Moonlight: error 503, "Failed to initialize video capture/encoding" | The display had no screen to capture. It always has one now: a fixed 1920x1080 60 Hz monitor on the first HDMI port (`gaming_display_port`), plugged in or not; a real monitor goes on that port. If it comes back: `/var/log/homelab-gaming-Xorg.log` should say "Virtual screen size determined to be 1920 x 1080" |
 | "First play of ..." and a progress bar before a Wii or GameCube game | It is being copied to the gateway's SSD, once ([loading times](#loading-times-and-stutter)); later launches start at once |
 | The game also stutters on the gateway's own monitor | Not the stream: see [loading times and stutter](#loading-times-and-stutter) |
 | A research job is marked "affected" | One episode was cut short when it resumed; that seed may not repeat a same-seed run exactly. The log names it |

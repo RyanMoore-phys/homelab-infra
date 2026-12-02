@@ -29,6 +29,10 @@ services:
       - {{ gaming_x_dir }}:{{ gaming_x_dir }}:ro
       - {{ gaming_sunshine_dir }}:/config
       - {{ gaming_games_share }}:/games
+      # The games themselves (and BIOS files) are read-only in here: a device that
+      # broke into Sunshine could not delete or change them, and they are not in
+      # the nightly backup. Saves and settings live in /games/home (2026-12-02).
+      - {{ gaming_games_share }}/library:/games/library:ro
       - {{ gaming_request_dir }}:{{ gaming_request_dir }}
 {% if gaming_copies_gb | int > 0 %}
       # Copies of games on this machine's SSD, in a fixed-size file system
