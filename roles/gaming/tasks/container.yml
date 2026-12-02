@@ -1,0 +1,274 @@
+---
+# The games container and its display (ADR-0012). Only Xorg runs on the host
+# (root, never on the network); Sunshine, ES-DE and the emulators run in an
+# unprivileged container. homelab-gaming starts and stops both.
+
+- name: Make the games user's group on this machine
+  ansible.builtin.group:
+    name: "{{ gaming_group }}"
+    gid: "{{ gaming_gid }}"
+    system: true
+
+# Sunshine makes the stream's controllers and keyboard through /dev/uinput; the
+# container's user reaches it through this group, nothing else does.
+- name: Load uinput at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/homelab-gaming.conf
+    content: "# Managed by Ansible (gaming role).\nuinput\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Let the games user create input devices
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/60-homelab-gaming-uinput.rules
+    content: |
+      # Managed by Ansible (gaming role). /dev/uinput for the games container's user only.
+      KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="{{ gaming_group }}", MODE="0660", OPTIONS+="static_node=uinput"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply the uinput rule
+
+# Docker on the router may change neither the firewall nor forwarding, and
+# makes no bridge: containers use the host's network only. Written before
+# Docker is installed, so it never starts without it.
+- name: Lock Docker out of the firewall and routing
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: |
+      {
+        "iptables": false,
+        "ip6tables": false,
+        "ip-forward": false,
+        "bridge": "none",
+        "log-driver": "json-file",
+        "log-opts": {"max-size": "10m", "max-file": "3"}
+      }
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Docker
+
+- name: Install Docker, the NVIDIA container toolkit and the display's input driver
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - docker-compose-v2
+      - docker-buildx
+      - nvidia-container-toolkit
+      - xserver-xorg-input-libinput
+      - xauth
+    state: present
+    install_recommends: false
+
+- name: Describe the GPU for containers (refreshed again at every gaming start)
+  ansible.builtin.command:
+    cmd: nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
+    creates: /etc/cdi/nvidia.yaml
+
+- name: Read the GPU's bus address
+  ansible.builtin.command: nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader
+  register: gaming_gpu_bus
+  changed_when: false
+  check_mode: false
+
+- name: Read the audio and render groups' numbers
+  ansible.builtin.getent:
+    database: group
+
+- name: Remember them
+  ansible.builtin.set_fact:
+    gaming_gpu_busid: >-
+      {{ 'PCI:%d:%d:%d' | format(
+           gaming_gpu_bus.stdout.split(':')[1] | int(base=16),
+           gaming_gpu_bus.stdout.split(':')[2].split('.')[0] | int(base=16),
+           gaming_gpu_bus.stdout.split('.')[-1] | int) }}
+    gaming_audio_gid: "{{ ansible_facts.getent_group.audio[1] }}"
+    gaming_render_gid: "{{ ansible_facts.getent_group.render[1] }}"
+
+# --- The image -------------------------------------------------------------
+# In check mode on a first run the build folder does not exist yet, so the
+# tasks that write into it are skipped (AGENTS.md).
+- name: Make the image's build folders
+  ansible.builtin.file:
+    path: "{{ gaming_build_dir }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: "{{ ['', 'downloads', 'controls', 'esde', 'esde/custom_systems', 'esde/gamelists', 'esde/gamelists/gaming']
+            + (gaming_esde_emulators.keys() | map('regex_replace', '^', 'esde/gamelists/') | list) }}"
+  register: gaming_build_dirs
+
+- name: Fetch the pinned downloads (each checked against its checksum)
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ gaming_build_dir }}/downloads/{{ item.name }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ gaming_downloads }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gaming_dl
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: Write the image's files
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ gaming_build_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: image/Dockerfile.j2, dest: Dockerfile}
+    - {src: image/entrypoint.sh.j2, dest: entrypoint.sh}
+    - {src: image/stop-gaming.sh.j2, dest: controls/stop-gaming.sh}
+    - {src: image/esde/es_systems.xml.j2, dest: esde/custom_systems/es_systems.xml}
+    - {src: image/esde/gaming-gamelist.xml.j2, dest: esde/gamelists/gaming/gamelist.xml}
+    - {src: image/esde/es_settings.xml.j2, dest: esde/es_settings.xml}
+    - {src: image/esde/retroarch.cfg.j2, dest: esde/retroarch.cfg}
+  loop_control:
+    label: "{{ item.dest }}"
+  register: gaming_files
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: Copy the help entry's script
+  ansible.builtin.copy:
+    src: image/controls/how-to.sh
+    dest: "{{ gaming_build_dir }}/controls/how-to.sh"
+    owner: root
+    group: root
+    mode: "0644"
+  register: gaming_howto
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: Write which emulator each console uses
+  ansible.builtin.template:
+    src: image/esde/alt-gamelist.xml.j2
+    dest: "{{ gaming_build_dir }}/esde/gamelists/{{ item.key }}/gamelist.xml"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ gaming_esde_emulators | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: gaming_alt
+  when: not (ansible_check_mode and gaming_build_dirs is changed)
+
+- name: See whether the image exists
+  ansible.builtin.command: docker image inspect --format '{{ "{{" }}.Id{{ "}}" }}' {{ gaming_image }}
+  register: gaming_image_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Build the games image (when its files changed or it is missing)
+  ansible.builtin.command:
+    cmd: docker build --network host --pull=false -t {{ gaming_image }} .
+    chdir: "{{ gaming_build_dir }}"
+  changed_when: true
+  when: >-
+    not ansible_check_mode and (gaming_image_check.rc != 0 or gaming_dl is changed or gaming_files is changed
+    or gaming_howto is changed or gaming_alt is changed)
+
+# --- Sunshine's state (pairings, keys) stays on this machine, never on the share
+- name: Make Sunshine's folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0700"
+  loop:
+    - {path: "{{ gaming_sunshine_dir }}", owner: "{{ gaming_uid }}"}
+    - {path: /var/lib/homelab-gaming/sunshine-creds, owner: "0"}
+
+- name: Give Sunshine's existing files to the games user
+  ansible.builtin.command: chown -R {{ gaming_uid }}:{{ gaming_gid }} {{ gaming_sunshine_dir }}
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Make the password for Sunshine's local web page (once, on this machine)
+  ansible.builtin.shell:
+    cmd: set -o pipefail && umask 077 && openssl rand -base64 24 | tr -d '\n' > /var/lib/homelab-gaming/sunshine-creds/password
+    executable: /bin/bash
+    creates: /var/lib/homelab-gaming/sunshine-creds/password
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Write Sunshine's settings and its one app
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ gaming_sunshine_dir }}/{{ item }}"
+    owner: "{{ gaming_uid }}"
+    group: "{{ gaming_gid }}"
+    mode: "0600"
+  loop: [sunshine.conf, apps.json]
+
+- name: See whether Sunshine has its web login
+  ansible.builtin.command: grep -q '"username"' {{ gaming_sunshine_dir }}/sunshine_state.json
+  register: gaming_creds_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Give Sunshine its web login (the password never leaves this machine)
+  ansible.builtin.shell:
+    cmd: >-
+      docker run --rm -i --network none --user {{ gaming_uid }}:{{ gaming_gid }}
+      -v {{ gaming_sunshine_dir }}:/config --entrypoint sh {{ gaming_image }}
+      -c 'sunshine /config/sunshine.conf --creds gamer "$(cat)"'
+      < /var/lib/homelab-gaming/sunshine-creds/password
+  no_log: true
+  changed_when: true
+  when: not ansible_check_mode and gaming_creds_check.rc != 0
+
+# --- The display, on the host -------------------------------------------------
+- name: Write the display's settings
+  ansible.builtin.template:
+    src: xorg.conf.j2
+    dest: /etc/homelab-gaming/xorg.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write the X cookie script
+  ansible.builtin.template:
+    src: homelab-gaming-xauth.j2
+    dest: /usr/local/sbin/homelab-gaming-xauth
+    owner: root
+    group: root
+    mode: "0755"
+
+# Started and stopped only by homelab-gaming, never at boot.
+- name: Write the display unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homelab-gaming-display.service
+    content: |
+      # Managed by Ansible (gaming role). The gaming display: Xorg on the GPU,
+      # only while gaming mode is on. Not network-facing (-nolisten tcp).
+      [Unit]
+      Description=Gaming mode display (Xorg on the GPU)
+
+      [Service]
+      Type=simple
+      ExecStartPre=/usr/local/sbin/homelab-gaming-xauth
+      ExecStart=/usr/lib/xorg/Xorg :0 vt7 -nolisten tcp -noreset -novtswitch \
+        -auth {{ gaming_x_dir }}/Xauthority -config /etc/homelab-gaming/xorg.conf \
+        -logfile /var/log/homelab-gaming-Xorg.log
+      Restart=no
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Write the games container's compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ gaming_compose_file }}"
+    owner: root
+    group: root
+    mode: "0644"

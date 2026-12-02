@@ -1,0 +1,93 @@
+# ADR-0012: Gaming mode lends the gateway's GPU to a locked-down games container
+
+**Status:** Accepted · 2026-12-01
+
+## Context
+The owner wants to play console games (PS2, GameCube, Wii, DS, PSP and older)
+streamed to a TV, now on the home network and later from another site. The
+lab has one GPU, in the gateway, and that machine also routes the lab and runs
+research jobs through Slurm. Requirements from the owner:
+* start from a button in Grafana; stop from the controller, from Moonlight, or
+  by itself when nobody plays;
+* games on the NFS share, added through a web library (RomM);
+* research paused, not killed, and never a running campaign stage;
+* an attacker who takes over the TV or its streaming box must not reach the lab.
+
+## Decision
+**Gaming mode** is a switch on the gateway (`homelab-gaming`, root):
+1. It refuses, and says why, while a research campaign stage runs on the
+   gateway or a campaign job (`sw_*`) is on it: the campaign cancels jobs it
+   finds suspended or requeued.
+2. It drains the gateway in Slurm and suspends its running jobs. Jobs that
+   measure time (`gpubench`) are requeued instead. Suspended jobs keep their
+   memory (the cluster gives jobs no swap), so while too little is free the
+   most recently started one is requeued.
+3. It starts the display (Xorg, on the host) and the games container.
+4. It stops on any of: "Stop gaming" in the games menu, quitting the menu,
+   Moonlight's Quit Game, the Stop button, or 15 minutes without a stream. It
+   then resumes the jobs and undrains the gateway (only if it drained it).
+
+Every job it touches is logged. A resumed training job can have one episode
+cut short (its 120 s step timeout fires on waking); the switch counts the
+warning that leaves in the job's log and marks the job "affected" or "clean".
+
+**Where things run:**
+* **Xorg** on the host, as root, only during gaming mode, never on the network.
+* **The games container** holds everything a streaming device can reach:
+  Sunshine (the stream), ES-DE (the games menu) and the emulators. It runs as
+  uid 1500 with every capability dropped, no new privileges, a read-only root
+  file system, only the GPU, `/dev/uinput` and the sound devices, and no Docker
+  socket. Its files are pinned by checksum or digest.
+* **Docker on the gateway** may not touch the firewall or forwarding and makes
+  no bridge (`iptables`, `ip6tables`, `ip-forward` off, `bridge: none`), so the
+  container uses the host's network and ufw decides who reaches it: only the
+  tailnet.
+* **RomM** on node1, on the games share, published over HTTPS by the gateway.
+* **The Start/Stop buttons** are a small service on the gateway: its own
+  unprivileged user, sandboxed by systemd, localhost only, published over
+  HTTPS. It takes a token and only Grafana's two addresses as origins, and its
+  one power is writing "on" or "off" into a folder the switch reads.
+
+**A compromised TV or streaming box:**
+* It may join the tailnet only under a tag whose access rule allows Sunshine's
+  ports on the gateway and nothing else ([gaming runbook](../runbooks/gaming.md#a-tv-box-on-the-tailnet)).
+  Without that rule it could reach every lab port through the subnet route,
+  and the lab would see it as the gateway, including the NFS exports.
+* It cannot pair new devices (the PIN is typed on the gateway itself), cannot
+  start gaming mode, and cannot use the kernel's SysRq keys through the
+  stream's keyboard (`kernel.sysrq=0`). The container stops before the display,
+  so its keyboard is gone before the text console returns.
+
+## Rationale
+* One GPU, so it is lent and given back, not shared: games and research at
+  once would slow both and need more memory than the machine has.
+* Suspending loses nothing in the common case and its rare effect is recorded;
+  the owner chose it over requeueing everything (2026-12-01).
+* The process a streaming device talks to (Sunshine) is the one most likely to
+  carry a bug, so it is the one with no privileges. The test container first
+  ran privileged; that was the version rejected.
+* The switch, the request files and the button service are each small enough
+  to read in a few minutes.
+
+## Rejected
+* **A privileged container, or Xorg inside the container:** root on the router
+  for anything that breaks Sunshine.
+* **Wolf (Games on Whales):** container-native, but it starts games through the
+  Docker socket, which is root on the host.
+* **Sunshine always listening, started from the TV:** more exposure on the
+  router for one less button press.
+* **A second machine with its own GPU:** the clean answer if gaming becomes
+  frequent; not bought.
+* **Requeueing every job:** exact results, but every session would throw away
+  up to three seeds of progress.
+
+## Consequences
+* A research run paused by gaming may not repeat a same-seed run exactly; the
+  log names it.
+* Docker now runs on the gateway, without network management.
+* Moonlight pairs with RSA-2048 certificates, which [ADR-0011](0011-no-rsa-in-what-the-lab-trusts.md)
+  otherwise keeps out; accepted because the stream travels inside Tailscale.
+* The buttons' token is in the deployed dashboard file on node1, readable by
+  its owner and Grafana only.
+* The PS2, GameCube, Wii, DS and PSP emulators still need their "back to the
+  menu" controller combination set and tested with a controller.

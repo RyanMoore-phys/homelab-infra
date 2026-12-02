@@ -1,0 +1,59 @@
+# Managed by Ansible (romm role). The game library (ADR-0012). Bound to this
+# machine's lab address only; the gateway publishes it to the tailnet over
+# HTTPS (ADR-0003). Passwords come from secrets.env, made on this machine.
+name: homelab-romm
+
+services:
+  romm:
+    image: {{ romm_image }}
+    container_name: romm
+    restart: unless-stopped
+    env_file: [./secrets.env, ./providers.env]
+    environment:
+      DB_HOST: romm-db
+      DB_NAME: romm
+      DB_USER: romm-user
+      HASHEOUS_API_ENABLED: "true"
+      SCAN_WORKERS: "{{ romm_scan_workers }}"
+      WEB_SERVER_CONCURRENCY: "{{ romm_web_workers }}"
+    volumes:
+      - romm_resources:/romm/resources
+      - romm_redis_data:/redis-data
+      - {{ romm_games_share }}/library:/romm/library
+      - {{ romm_games_share }}/romm/assets:/romm/assets
+      - ./config:/romm/config
+    ports:
+      - "{{ romm_bind }}:{{ romm_port }}:8080"
+    depends_on:
+      romm-db:
+        condition: service_healthy
+        restart: true
+    deploy:
+      resources:
+        limits: {memory: 1g}
+
+  romm-db:
+    image: {{ romm_db_image }}
+    container_name: romm-db
+    restart: unless-stopped
+    env_file: [./secrets.env]
+    environment:
+      MARIADB_DATABASE: romm
+      MARIADB_USER: romm-user
+    volumes:
+      - romm_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      start_interval: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits: {memory: 512m}
+
+volumes:
+  romm_resources:
+  romm_redis_data:
+  romm_db:

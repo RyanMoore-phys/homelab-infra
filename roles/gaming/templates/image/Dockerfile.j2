@@ -1,0 +1,35 @@
+# Managed by Ansible (gaming role). The games container (ADR-0012): Sunshine,
+# ES-DE and the emulators, run as an unprivileged user. The display (Xorg) runs
+# on the host; this image holds nothing that needs root at run time.
+FROM {{ gaming_base_image }}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates dbus-x11 pulseaudio pulseaudio-utils unzip \
+      libgl1 libegl1 libgles2 libvulkan1 libglu1-mesa libfontconfig1 libxkbcommon-x11-0 libxcb-cursor0 \
+      {{ gaming_apt_emulators | join(' ') }} \
+ && rm -rf /var/lib/apt/lists/* \
+ && dbus-uuidgen > /etc/machine-id
+COPY downloads/sunshine.deb /tmp/sunshine.deb
+RUN apt-get update && apt-get install -y --no-install-recommends /tmp/sunshine.deb \
+ && rm -f /tmp/sunshine.deb && rm -rf /var/lib/apt/lists/*
+# Each AppImage unpacks in its own folder (some leave squashfs-root as a link
+# to the real one), so none needs FUSE at run time.
+COPY downloads/ /tmp/dl/
+RUN set -e; cd /tmp/dl; unzip -q melonds.zip; mv melonDS*.AppImage melonds.AppImage; \
+    for a in esde:ES-DE pcsx2:pcsx2 melonds:melonds ppsspp:ppsspp; do f=${a%%:*}; d=${a##*:}; \
+      mkdir /tmp/x-$f; cd /tmp/x-$f; chmod +x /tmp/dl/$f.AppImage; \
+      /tmp/dl/$f.AppImage --appimage-extract >/dev/null; mv "$(readlink -f squashfs-root)" /opt/$d; cd /; done; \
+    ln -s /opt/pcsx2/AppRun /usr/local/bin/pcsx2-qt; \
+    ln -s /opt/melonds/AppRun /usr/local/bin/melonDS; \
+    ln -s /opt/ppsspp/AppRun /usr/local/bin/PPSSPPSDL; \
+    rm -rf /tmp/dl /tmp/x-*
+COPY controls/ /opt/homelab/controls/
+COPY esde/ /opt/homelab/esde/
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+# No setuid programs: no-new-privileges already disarms them; this is a second layer.
+# The build folder is root-only on the host; inside the image these files are
+# meant to be read by the unprivileged user (found 2026-12-01: ES-DE saw none).
+RUN chmod -R a+rX /opt/homelab && chmod 755 /opt/homelab/controls/*.sh /usr/local/bin/entrypoint.sh \
+ && find / -xdev -perm -4000 -type f -exec chmod u-s {} +
+USER {{ gaming_uid }}:{{ gaming_gid }}
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

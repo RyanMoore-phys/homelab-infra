@@ -1,0 +1,26 @@
+{% set help %}STOP GAMING: choose "Stop gaming" and press A. The stream ends and research resumes. (Also: Menu, Quit ES-DE, Yes.)
+
+FROM A GAME BACK TO THIS MENU: press View + Menu together. (PS1, NES, SNES, Game Boy and Genesis now; PS2, GameCube, Wii, DS and PSP once controllers are tested: until then close those from the emulator's own menu.)
+
+MENU CONTROLS: A chooses, B goes back, Menu opens the settings.
+
+LEAVE THE STREAM ONLY (the game keeps running): on a controller hold Menu + View + LB + RB; on a keyboard Ctrl + Option + Shift + Q (Mac) or Ctrl + Alt + Shift + Q (PC).
+
+FORGOT? Gaming stops by itself {{ gaming_idle_minutes }} minutes after the last stream ends.{% endset %}
+<?xml version="1.0"?>
+<!-- Managed by Ansible (gaming role); rewritten at every start. Help first, so pressing A
+     twice from the start opens the help instead of stopping gaming (2026-12-01). -->
+<gameList>
+    <game>
+        <path>./stop-gaming.sh</path>
+        <name>Stop gaming</name>
+        <sortname>2</sortname>
+        <desc>{{ help | e }}</desc>
+    </game>
+    <game>
+        <path>./how-to.sh</path>
+        <name>How to play and how to stop</name>
+        <sortname>1</sortname>
+        <desc>{{ help | e }}</desc>
+    </game>
+</gameList>

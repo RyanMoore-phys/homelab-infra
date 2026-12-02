@@ -99,6 +99,20 @@ groups:
           summary: "Slurm node {{ $labels.node }} has been unavailable for 3 days"
           description: "Drained or down for 3 days: a drained reboot waiting on a long job, or a node someone took out and did not bring back."
 
+      # Gaming mode (ADR-0012) suspends the Slurm jobs on the GPU machine and
+      # resumes them when it stops, retrying every minute. Jobs still suspended
+      # 10 minutes after it stopped mean research is paused by mistake.
+      - alert: GamingLeftJobsSuspended
+        expr: homelab_gaming_jobs_waiting_resume > 0 and on (instance) homelab_gaming_active == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $value }} Slurm jobs still suspended after gaming ended"
+          description: >-
+            Gaming mode is off but has not resumed the jobs it paused. See `homelab-gaming status`
+            and /var/log/homelab-gaming.log on that machine; `scontrol resume <job>` resumes one by hand.
+
       # NFS clients are labelled in the scrape targets, from the NFS exports in the inventory.
       - alert: NFSShareMissing
         expr: >-

@@ -1,0 +1,123 @@
+---
+# RomM and its database, in their own compose project. Secrets are made here,
+# on this machine, and never leave it except inside the encrypted backups.
+- name: Make RomM's folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ romm_dir }}", mode: "0750"}
+    - {path: "{{ romm_dir }}/config", mode: "0755"}
+    - {path: "{{ romm_dir }}/dump", mode: "0700"}
+  register: romm_dirs
+
+# In check mode on a first run the folder does not exist yet.
+- name: Make RomM's database passwords and auth key (once, on this machine)
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      db=$(openssl rand -hex 24)
+      root=$(openssl rand -hex 24)
+      key=$(openssl rand -hex 32)
+      printf 'DB_PASSWD=%s\nMARIADB_PASSWORD=%s\nMARIADB_ROOT_PASSWORD=%s\nROMM_AUTH_SECRET_KEY=%s\n' \
+        "$db" "$db" "$root" "$key" > secrets.env
+    chdir: "{{ romm_dir }}"
+    creates: "{{ romm_dir }}/secrets.env"
+  no_log: true
+  when: not (ansible_check_mode and romm_dirs is changed)
+
+# The owner fills this in by hand on this machine (it is never overwritten).
+- name: Leave a place for the metadata providers' keys
+  ansible.builtin.copy:
+    dest: "{{ romm_dir }}/providers.env"
+    content: |
+      # Optional keys for RomM's metadata providers (cover art, descriptions).
+      # Fill in by hand on this machine; never in the repository. Then:
+      #   cd {{ romm_dir }} && sudo docker compose up -d
+      # SCREENSCRAPER_USER=
+      # SCREENSCRAPER_PASSWORD=
+      # RETROACHIEVEMENTS_API_KEY=
+      # STEAMGRIDDB_API_KEY=
+    force: false
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Write RomM's settings
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: "{{ romm_dir }}/config/config.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Write RomM's compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ romm_dir }}/docker-compose.yml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Start RomM (and recreate it when its compose file changes)
+  ansible.builtin.command:
+    cmd: docker compose up -d
+    chdir: "{{ romm_dir }}"
+  register: romm_up
+  changed_when: romm_up.stderr is search('Created|Recreated|Started')
+  when: not ansible_check_mode
+
+- name: Write the nightly database dump script
+  ansible.builtin.template:
+    src: homelab-romm-dump.j2
+    dest: /usr/local/sbin/homelab-romm-dump
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Dump the database nightly
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/homelab-romm-dump.{{ item.ext }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - ext: service
+      content: |
+        # Managed by Ansible (romm role).
+        [Unit]
+        Description=Dump RomM's database for the backups
+        After=docker.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-romm-dump
+    - ext: timer
+      content: |
+        # Managed by Ansible (romm role).
+        [Unit]
+        Description=Nightly RomM database dump
+
+        [Timer]
+        OnCalendar={{ romm_dump_calendar }}
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.ext }}"
+  register: romm_dump_units
+
+# In check mode the unit files are not written yet, so there is nothing to start.
+- name: Start the nightly dump timer
+  ansible.builtin.systemd_service:
+    name: homelab-romm-dump.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode or romm_dump_units is not changed

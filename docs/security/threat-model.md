@@ -27,6 +27,8 @@ GitHub and Tailscale accounts.
 | A dead disk, a mistake, or ransomware on one machine | Nightly encrypted backups of every machine to another machine; the servers are append-only, so a client cannot delete or rewrite its backups, and its login reaches only its own repository; restores are tested monthly ([ADR-0010](../decisions/0010-backups-inside-the-lab.md)) |
 | Alerts read by others, or forged | ntfy denies everything by default: the owner reads with a login, Alertmanager and the watchdog publish with tokens; it is reached only from node1 and over the tailnet |
 | RSA being broken | No SSH host or login key is RSA, and no client trusts one; apt refuses signing keys under RSA-3072; container images are pinned by digest, so a forged registry certificate cannot change them ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
+| A compromised TV or streaming box reaching the lab | It may join the tailnet only under a tag limited to Sunshine's ports on the gateway; pairing needs a PIN typed on the gateway; it cannot start gaming mode; what it reaches runs unprivileged in a container; the kernel's SysRq keys are off ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
+| Gaming pausing research by mistake | Campaign stages and jobs are never touched; every paused job is logged and checked; an alert if jobs stay suspended after gaming ends |
 
 ## Accepted, knowingly
 
@@ -45,6 +47,11 @@ GitHub and Tailscale accounts.
 | A quantum computer would break Ed25519, ECDSA and Curve25519 as well as RSA | no post-quantum logins or signatures exist yet in OpenSSH, Tailscale or apt; SSH's and the gateway's web pages' key exchange already is post-quantum, so recorded traffic stays private | vendor updates, which install themselves ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
 | Choosing a new image or package version trusts the web's certificate system once, and it includes RSA-2048 authorities | it is how every vendor publishes | pin the digest at the moment of choosing, as the running images are |
 | The monitoring collector skips host-key checking when it connects to the gateway | it was built for cloud hosts that reuse addresses | pin the gateway's Ed25519 key in its image |
+| Moonlight pairs with RSA-2048 certificates | the stream travels inside Tailscale (WireGuard); pairing needs a PIN typed on the gateway | Sunshine moving to modern keys |
+| Docker and Xorg run on the gateway (the router) while gaming | one GPU; Docker cannot touch the firewall or routing; the container is unprivileged; Xorg is not on the network | a second machine with a GPU for games |
+| The Start/Stop token sits in the dashboard file on node1 | readable by its owner and Grafana only; it can only switch gaming on or off | a newer Grafana's server-side actions |
+| A research run paused by gaming may not repeat a same-seed run exactly | the switch logs it; the owner chose suspending over requeueing | requeue every job (throws away progress) |
+| The tailnet rule for a TV box is not in place yet | no TV box is on the tailnet; only the owner's devices are | apply it ([gaming runbook](../runbooks/gaming.md#a-tv-box-on-the-tailnet)) before a box joins |
 
 ## Out of scope
 

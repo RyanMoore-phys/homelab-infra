@@ -1,0 +1,105 @@
+---
+# The Start/Stop buttons' service (ADR-0012): its own unprivileged user, its
+# own request folder, localhost only, a token made on this machine.
+
+- name: Make the buttons service's user
+  ansible.builtin.user:
+    name: "{{ gaming_api_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Make the buttons' token (once, on this machine)
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail && umask 027 && openssl rand -hex 32 > /etc/homelab-gaming/control.token
+      && chgrp {{ gaming_api_user }} /etc/homelab-gaming/control.token
+    executable: /bin/bash
+    creates: /etc/homelab-gaming/control.token
+  no_log: true
+  when: not ansible_check_mode
+
+# Only the Grafana page may call the service, by either of its addresses. The
+# tailnet name is read here and the lab address comes from the private
+# inventory; neither is stored in the repository.
+- name: Read this machine's tailnet name
+  ansible.builtin.command: tailscale status --json
+  register: gaming_ts_status
+  changed_when: false
+  check_mode: false
+
+- name: Write the buttons service's settings
+  vars:
+    gaming_origin_tailnet: >-
+      https://{{ (gaming_ts_status.stdout | from_json).Self.DNSName | regex_replace('\.$', '') }}:{{ gaming_api_grafana_port }}
+    gaming_origin_lab: "http://{{ hostvars[groups['monitoring'][0]].lab_ip }}:{{ gaming_api_grafana_lab_port }}"
+  ansible.builtin.copy:
+    dest: /etc/homelab-gaming/control.env
+    content: |
+      # Managed by Ansible (gaming role).
+      TOKEN_FILE=/etc/homelab-gaming/control.token
+      # The Grafana page's two addresses: HTTPS on the tailnet, and its own lab address.
+      ORIGINS={{ gaming_origin_tailnet }},{{ gaming_origin_lab }}
+      PORT={{ gaming_api_port }}
+      REQUEST_FILE={{ gaming_api_request_dir }}/request
+      METRICS_FILE={{ node_exporter_textfile_dir }}/homelab_gaming.prom
+      LOG_FILE=/var/log/homelab-gaming-control/control.log
+    owner: root
+    group: "{{ gaming_api_user }}"
+    mode: "0640"
+  notify: Restart the buttons service
+
+- name: Install the buttons service
+  ansible.builtin.copy:
+    src: homelab-gaming-control.py
+    dest: /usr/local/lib/homelab-gaming-control.py
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart the buttons service
+
+- name: Write the buttons service's unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/homelab-gaming-control.service
+    content: |
+      # Managed by Ansible (gaming role). Start/Stop buttons for gaming mode.
+      [Unit]
+      Description=Gaming mode's Start and Stop buttons (localhost only)
+      After=network.target
+
+      [Service]
+      User={{ gaming_api_user }}
+      Group={{ gaming_api_user }}
+      ExecStart=/usr/bin/python3 /usr/local/lib/homelab-gaming-control.py --env /etc/homelab-gaming/control.env
+      Restart=on-failure
+      RuntimeDirectory={{ gaming_api_request_dir | basename }}
+      RuntimeDirectoryMode=0700
+      LogsDirectory=homelab-gaming-control
+      NoNewPrivileges=true
+      CapabilityBoundingSet=
+      ProtectSystem=strict
+      ProtectHome=true
+      PrivateTmp=true
+      PrivateDevices=true
+      ProtectKernelTunables=true
+      ProtectKernelModules=true
+      ProtectControlGroups=true
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+      RestrictNamespaces=true
+      MemoryMax=64M
+
+      [Install]
+      WantedBy=multi-user.target
+    owner: root
+    group: root
+    mode: "0644"
+  register: gaming_api_unit
+  notify: Restart the buttons service
+
+- name: Start the buttons service
+  ansible.builtin.systemd_service:
+    name: homelab-gaming-control.service
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode or gaming_api_unit is not changed

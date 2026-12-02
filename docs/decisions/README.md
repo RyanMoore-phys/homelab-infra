@@ -16,3 +16,4 @@ decided, what it costs, and what was rejected. Format after Michael Nygard.
 | [0009](0009-alerting-through-self-hosted-ntfy.md) | Alerts reach the phone through a self-hosted ntfy on the gateway, with a watchdog for monitoring itself | Accepted |
 | [0010](0010-backups-inside-the-lab.md) | Backups stay inside the lab: append-only restic repositories on node1 and node2, every machine on two, restores tested monthly | Accepted |
 | [0011](0011-no-rsa-in-what-the-lab-trusts.md) | Nothing the lab trusts depends on RSA: SSH offers and accepts none, apt refuses signing keys under RSA-3072, container images are pinned by digest | Accepted |
+| [0012](0012-gaming-mode-on-the-gpu-gateway.md) | Gaming mode lends the gateway's GPU to a locked-down games container: research paused and logged, everything a TV box can reach unprivileged, the box itself limited by a tailnet rule | Accepted |

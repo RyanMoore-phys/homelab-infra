@@ -1,0 +1,16 @@
+#!/bin/bash
+# Managed by Ansible (romm role). Run nightly by homelab-romm-dump.timer.
+# Copies RomM's database into a folder the nightly backups include. The root
+# password is read inside the database container, never on this machine's
+# command line.
+set -euo pipefail
+dir="{{ romm_dir }}/dump"
+tmp=$(mktemp "$dir/.romm.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+docker exec romm-db sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb-dump --single-transaction -uroot romm' \
+  | gzip > "$tmp"
+# A healthy dump is never this small; keep yesterday's instead.
+[ "$(stat -c %s "$tmp")" -gt 200 ] || { echo "dump looks empty; kept the previous one" >&2; exit 1; }
+chmod 0600 "$tmp"
+mv "$tmp" "$dir/romm.sql.gz"
+trap - EXIT

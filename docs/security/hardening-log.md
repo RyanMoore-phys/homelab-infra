@@ -129,6 +129,16 @@ fixed the same day:
 | The monitoring collector container connects to the gateway with host-key checking off (`StrictHostKeyChecking no`, `/dev/null` as known_hosts) | Anyone on the lab network could pose as the gateway to it | Open: pin the gateway's Ed25519 key in that image (training repository) |
 | Grafana 11.1.0 and Prometheus 2.54.1 are over two years old | Later releases carry security fixes these lack | Open: upgrade through the training repository's Dependabot pull requests (tag and digest together) |
 
+## 2026-12-01: gaming mode
+
+| Finding | Risk | Fix |
+|---|---|---|
+| The first test container ran privileged, as root | anything that broke Sunshine would have been root on the router | rebuilt unprivileged (uid 1500, no capabilities, read-only root, no setuid programs); Xorg moved to the host ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
+| The kernel's SysRq keys were on (`kernel.sysrq=176`), and the stream's keyboard is a real input device on the gateway | a streaming device could reboot the router | `kernel.sysrq=0` |
+| A TV box on the tailnet would reach every lab port, and through the subnet route the lab sees it as the gateway, NFS exports included | a compromised box could mount the shares | a tailnet rule limits a tagged box to Sunshine's ports ([gaming runbook](../runbooks/gaming.md#a-tv-box-on-the-tailnet)); no box joins before it |
+| Docker, by default, manages the forwarding policy and adds its own firewall rules | on a router, that is the routing | Docker runs with no firewall management and no bridge; checked identical before and after |
+| The games menu stopped gaming when a new player pressed A twice, or quit its "no games" dialog | an accidental stop | the help entry comes first; the dialog no longer appears (trap 19) |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
@@ -162,3 +172,18 @@ fixed the same day:
 14. **Docker gives a container 10 seconds to stop.** A database needs more
     (`stop_grace_period`), and a restart policy is not proof of a restart:
     check what is running after a reboot.
+15. **Docker on a router.** By default Docker sets the forwarding policy and
+    adds firewall rules. On the gateway it runs with `iptables`, `ip6tables`
+    and `ip-forward` off and no bridge; containers use the host's network.
+16. **A suspended Slurm job keeps its memory, and a requeued suspended job is
+    held.** With no swap for jobs, suspending frees nothing; requeueing a
+    suspended job leaves it on hold until `scontrol release`.
+17. **Pause only jobs nobody else manages.** The research campaign's
+    dispatcher cancels any of its jobs it finds suspended or requeued.
+18. **A frozen process wakes with its timers expired.** A 120 s step timeout
+    fired when a paused training job resumed; a pause looks like a hang.
+19. **Files from a root-only build folder stay root-only in the image.** The
+    unprivileged container could not read its own menu; the image makes its
+    files readable (`chmod -R a+rX`).
+20. **Slurm keeps a drain reason after an undrain** if jobs ran during the
+    drain: compare the reason, not only the state, before undoing a drain.

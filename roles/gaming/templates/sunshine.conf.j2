@@ -1,0 +1,16 @@
+# Managed by Ansible (gaming role). Sunshine, inside the games container (ADR-0012).
+sunshine_name = homelab-main
+# The web page answers on this machine only (reach it through an SSH tunnel);
+# a device cannot pair without a PIN typed there.
+origin_web_ui_allowed = pc
+upnp = disabled
+# NVIDIA's frame capture on the host's X display: needs no capabilities.
+capture = nvfbc
+encoder = nvenc
+min_log_level = info
+file_apps = /config/apps.json
+file_state = /config/sunshine_state.json
+credentials_file = /config/sunshine_state.json
+pkey = /config/credentials/cakey.pem
+cert = /config/credentials/cacert.pem
+log_path = /config/sunshine.log

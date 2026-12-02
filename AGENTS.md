@@ -99,6 +99,10 @@ After changing `inventory/hosts.ci.yml`, copy it to the runner
   New keys are Ed25519. An apt repository must sign with RSA-3072 or
   stronger, or apt refuses it. A container image is written
   `name:tag@sha256:<digest>`; an upgrade changes both.
+* **Gaming mode** ([ADR-0012](docs/decisions/0012-gaming-mode-on-the-gpu-gateway.md)).
+  Everything a streaming device can reach runs in the games container as
+  uid 1500 with no capabilities; Docker on the gateway manages no network.
+  Gaming mode never pauses a job the research campaign manages (`sw_*`).
 
 ## Common tasks
 
@@ -157,3 +161,9 @@ Each of these cost a failed change. Details are in the
 * Docker gives a container 10 seconds to stop; a database needs
   `stop_grace_period`. After a reboot, check what is running, not the
   restart policy.
+* Docker on a router manages forwarding unless told not to; on the gateway it
+  runs with no firewall management and no bridge.
+* A suspended Slurm job keeps its memory; a requeued suspended job is held
+  until released.
+* Files copied from a root-only build folder stay root-only in the image: an
+  unprivileged container cannot read them.

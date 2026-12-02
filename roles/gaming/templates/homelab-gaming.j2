@@ -1,0 +1,367 @@
+#!/bin/bash
+# Managed by Ansible (gaming role). ADR-0012.
+# Gaming mode: lend this machine's GPU to the games container, and give it back
+# to Slurm when play ends.
+#
+#   homelab-gaming on          pause the Slurm work here, start the games
+#   homelab-gaming off [why]   stop the games, resume the Slurm work
+#   homelab-gaming tick        every minute: stop when idle, retry resumes,
+#                              check resumed jobs, publish metrics
+#   homelab-gaming request     act on the request file ("on" or "off"), written
+#                              by the Start/Stop button, Moonlight's Quit Game
+#                              and the "Stop gaming" entry in the games menu
+#   homelab-gaming status      print the state
+#
+# Paused jobs are suspended (frozen, nothing lost) unless their name says they
+# measure time; those are requeued. If memory is still short, the most recently
+# started suspended job is requeued too. Every job it touches is logged, and
+# after a job resumes its run.log is checked for the warning a frozen env step
+# leaves, so an affected seed is known.
+set -u
+
+NODE="{{ gaming_slurm_node }}"
+STATE="{{ gaming_state_dir }}"
+REQUEST="{{ gaming_request_dir }}/request"
+# The Start/Stop buttons' service asks through its own file.
+API_REQUEST="{{ gaming_api_request_dir }}/request"
+LOG="{{ gaming_log }}"
+TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
+COMPOSE="{{ gaming_compose_file }}"
+PROJECT="{{ gaming_compose_project }}"
+# The three overrides exist for tests only.
+NEED_MB=${HOMELAB_GAMING_NEED_MB:-{{ gaming_memory_needed_mb }}}
+IDLE_S=${HOMELAB_GAMING_IDLE_S:-$(( {{ gaming_idle_minutes }} * 60 ))}
+CHECK_AFTER_S=${HOMELAB_GAMING_CHECK_AFTER_S:-$(( {{ gaming_check_after_minutes }} * 60 ))}
+REQUEUE_NAMES=({% for n in gaming_requeue_job_names %}'{{ n }}' {% endfor %})
+BLOCK_PATTERNS=({% for p in gaming_block_job_patterns %}'{{ p }}' {% endfor %})
+CAMPAIGN_SERVICE="{{ gaming_campaign_service }}"
+CAMPAIGN_STATE="{{ gaming_campaign_state_file }}"
+PERTURB_LOG="{{ gaming_perturb_log_name }}"
+PERTURB_TEXT="{{ gaming_perturb_text }}"
+DRAIN_REASON="gaming mode"
+DISPLAY_UNIT=homelab-gaming-display.service
+
+# One line per job paused in the current session, tab-separated:
+# id name action start_s paused_s resumed_s baseline logs check
+JOBS="$STATE/jobs.tsv"
+
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
+now() { date +%s; }
+avail_mb() { awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo; }
+encoder_sessions() {
+  nvidia-smi --query-gpu=encoder.stats.sessionCount --format=csv,noheader,nounits 2>/dev/null \
+    | awk '{s += $1} END {print s + 0}'
+}
+in_list() { local x="$1" y; shift; for y in "$@"; do [ "$x" = "$y" ] && return 0; done; return 1; }
+
+# Set field $2 of job $1's line to $3.
+set_field() {
+  local tmp; tmp=$(mktemp "$STATE/.jobs.XXXXXX")
+  awk -F'\t' -v OFS='\t' -v id="$1" -v f="$2" -v v="$3" '$1 == id {$f = v} {print}' "$JOBS" > "$tmp"
+  mv "$tmp" "$JOBS"
+}
+
+# The open files named $PERTURB_LOG of a job's processes, comma-separated, or -.
+job_logs() {
+  local pid fd f out=""
+  for pid in $(scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ {print $1}'); do
+    for fd in /proc/"$pid"/fd/*; do
+      f=$(readlink "$fd" 2>/dev/null) || continue
+      case "$f" in
+        */"$PERTURB_LOG") case ",$out," in *",$f,"*) ;; *) out="${out:+$out,}$f" ;; esac ;;
+      esac
+    done
+  done
+  echo "${out:--}"
+}
+
+# How many times the perturbation warning appears in those files (gzipped once the job ends).
+count_warnings() {
+  local total=0 f n files
+  IFS=, read -r -a files <<< "$1"
+  for f in "${files[@]}"; do
+    n=0
+    if [ -f "$f" ]; then n=$(grep -cF -- "$PERTURB_TEXT" "$f")
+    elif [ -f "$f.gz" ]; then n=$(zgrep -cF -- "$PERTURB_TEXT" "$f.gz")
+    fi
+    total=$(( total + ${n:-0} ))
+  done
+  echo "$total"
+}
+
+campaign_busy() {
+  [ -n "$CAMPAIGN_SERVICE" ] || return 1
+  systemctl is-active --quiet "$CAMPAIGN_SERVICE" || return 1
+  [ -n "$CAMPAIGN_STATE" ] && [ -r "$CAMPAIGN_STATE" ] || { echo "the research campaign is running"; return 0; }
+  local running
+  running=$(python3 -c 'import json, sys
+s = json.load(open(sys.argv[1])).get("stages", {})
+print(" ".join(k for k, v in s.items() if v.get("status") == "running"))' "$CAMPAIGN_STATE" 2>/dev/null)
+  [ -n "$running" ] && { echo "a research campaign stage is running ($running)"; return 0; }
+  return 1
+}
+
+blocked_jobs() {
+  local id name p
+  squeue -h -w "$NODE" -o '%A %j' 2>/dev/null | while read -r id name; do
+    for p in "${BLOCK_PATTERNS[@]}"; do
+      # shellcheck disable=SC2254  # the pattern is meant to match
+      case "$name" in $p) echo "$id ($name)" ;; esac
+    done
+  done
+}
+
+container_running() {
+  [ -f "$COMPOSE" ] && [ -n "$(docker compose -p "$PROJECT" -f "$COMPOSE" ps -q --status running 2>/dev/null)" ]
+}
+
+refuse() {
+  echo "$1" > "$STATE/refused"
+  now > "$STATE/refused_at"
+  log "refused: $1"
+  echo "refused: $1" >&2
+  write_metrics
+  exit 3
+}
+
+# Requeue a job. A job requeued while suspended comes back on hold, so it is
+# released at once; with this node drained it waits until gaming ends.
+requeue_job() {
+  scontrol requeue "$1" || { log "could not requeue $1"; return 1; }
+  scontrol release "$1" 2>/dev/null || true
+  log "requeued $1"
+}
+
+resume_pending() {
+  local id jstate
+  [ -s "$JOBS" ] || return 0
+  while read -r id; do
+    jstate=$(squeue -h -j "$id" -o '%T' 2>/dev/null)
+    case "$jstate" in
+      SUSPENDED)
+        if scontrol resume "$id"; then set_field "$id" 6 "$(now)"; log "resumed $id"
+        else log "could not resume $id; will retry"; fi ;;
+      "") set_field "$id" 6 "$(now)"; set_field "$id" 9 n/a; log "job $id is gone; nothing to resume" ;;
+      *) set_field "$id" 6 "$(now)"; log "job $id is $jstate; not suspended any more" ;;
+    esac
+  done < <(awk -F'\t' '$3 == "suspended" && $6 == 0 {print $1}' "$JOBS")
+}
+
+undrain() {
+  [ -e "$STATE/drained" ] || return 0
+  local reason
+  reason=$(sinfo -h -N -n "$NODE" -o '%E' 2>/dev/null | head -n 1)
+  if [ "$reason" != "$DRAIN_REASON" ]; then
+    log "$NODE's drain reason is now '$reason'; left as it is"; rm -f "$STATE/drained"; return 0
+  fi
+  if scontrol update nodename="$NODE" state=resume; then rm -f "$STATE/drained"; log "undrained $NODE"
+  else log "could not undrain $NODE; will retry"; fi
+}
+
+do_on() {
+  local t id name start st logs base nstate blocked candidates
+  [ -e "$STATE/active" ] && refuse "gaming mode is already on"
+  blocked=$(campaign_busy) && refuse "$blocked"
+  blocked=$(blocked_jobs | paste -sd' ' -)
+  [ -n "$blocked" ] && refuse "a research campaign job runs on $NODE: $blocked"
+  rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since"
+  t=$(now); echo "$t" > "$STATE/active"; : > "$JOBS"
+  log "on"
+
+  nstate=$(sinfo -h -N -n "$NODE" -o '%T' 2>/dev/null | head -n 1)
+  case "$nstate" in
+    *drain*) log "$NODE was already $nstate; its drain is left alone" ;;
+    *) scontrol update nodename="$NODE" state=drain reason="$DRAIN_REASON" \
+         && touch "$STATE/drained" && log "drained $NODE" ;;
+  esac
+
+  while IFS='|' read -r id name start; do
+    [ -n "$id" ] || continue
+    st=$(date -d "$start" +%s 2>/dev/null || echo 0)
+    logs=$(job_logs "$id"); base=$(count_warnings "$logs")
+    if in_list "$name" "${REQUEUE_NAMES[@]}"; then
+      requeue_job "$id" && printf '%s\t%s\trequeued\t%s\t%s\t0\t%s\t%s\tn/a\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
+    elif scontrol suspend "$id"; then
+      printf '%s\t%s\tsuspended\t%s\t%s\t0\t%s\t%s\tpending\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
+      log "suspended $id ($name; logs: $logs)"
+    else
+      log "could not suspend $id ($name)"
+    fi
+  done < <(squeue -h -w "$NODE" -t RUNNING -o '%A|%j|%S' 2>/dev/null)
+
+  # Suspended jobs keep their memory: requeue the newest first until enough is free.
+  candidates=$(awk -F'\t' '$3 == "suspended" {print $4, $1}' "$JOBS" | sort -rn | cut -d' ' -f2)
+  for id in $candidates; do
+    [ "$(avail_mb)" -ge "$NEED_MB" ] && break
+    log "memory short: $(avail_mb) MB free, $NEED_MB MB needed"
+    if requeue_job "$id"; then set_field "$id" 3 requeued; set_field "$id" 9 n/a; sleep 5; fi
+  done
+  [ "$(avail_mb)" -ge "$NEED_MB" ] || log "memory still short: $(avail_mb) MB free, $NEED_MB MB needed; starting anyway"
+
+  if [ -f "$COMPOSE" ]; then
+    # The GPU's device list follows driver updates; the display comes first.
+    nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml > /dev/null 2>&1 || log "could not refresh the GPU device list"
+    systemctl start "$DISPLAY_UNIT"
+    for _ in $(seq 40); do [ -S /tmp/.X11-unix/X0 ] && break; sleep 0.5; done
+    if [ ! -S /tmp/.X11-unix/X0 ]; then
+      log "the gaming display did not start"; do_off "the display did not start"; refuse "the gaming display did not start"
+    fi
+    if ! docker compose -p "$PROJECT" -f "$COMPOSE" up -d >> "$LOG" 2>&1; then
+      log "the games container did not start"; do_off "the container did not start"; refuse "the games container did not start"
+    fi
+  fi
+  write_metrics
+}
+
+do_off() {
+  local why="${1:-requested}"
+  if [ -f "$COMPOSE" ]; then
+    # The container (and the stream's keyboard) goes before the display.
+    docker compose -p "$PROJECT" -f "$COMPOSE" down >> "$LOG" 2>&1 || log "could not stop the games container"
+    systemctl stop "$DISPLAY_UNIT" 2>/dev/null || true
+  fi
+  resume_pending
+  undrain
+  if [ -e "$STATE/active" ]; then log "off ($why)"; fi
+  rm -f "$STATE/active" "$STATE/idle_since"
+  write_metrics
+}
+
+check_resumed() {
+  local id logs base resumed n
+  [ -s "$JOBS" ] || return 0
+  while IFS=$'\t' read -r id logs base resumed; do
+    [ "$resumed" -gt 0 ] && [ $(( $(now) - resumed )) -ge "$CHECK_AFTER_S" ] || continue
+    if [ "$logs" = "-" ]; then set_field "$id" 9 n/a; continue; fi
+    n=$(count_warnings "$logs")
+    if [ "$n" -gt "$base" ]; then
+      set_field "$id" 9 affected
+      echo $(( $(cat "$STATE/affected_total" 2>/dev/null || echo 0) + 1 )) > "$STATE/affected_total"
+      log "job $id: $(( n - base )) new '$PERTURB_TEXT' after resuming; that run may not repeat a same-seed run exactly"
+    else
+      set_field "$id" 9 clean; log "job $id: clean after resuming"
+    fi
+  done < <(awk -F'\t' -v OFS='\t' '$9 == "pending" {print $1, $8, $7, $6}' "$JOBS")
+}
+
+do_tick() {
+  local t s idle
+  t=$(now)
+  if [ -e "$STATE/active" ]; then
+    if [ -f "$COMPOSE" ] && ! container_running && [ $(( t - $(cat "$STATE/active") )) -gt 120 ]; then
+      do_off "the games container stopped"
+    else
+      s=$(encoder_sessions)
+      if [ "$s" -gt 0 ]; then rm -f "$STATE/idle_since"
+      else
+        [ -e "$STATE/idle_since" ] || echo "$t" > "$STATE/idle_since"
+        idle=$(( t - $(cat "$STATE/idle_since") ))
+        if [ "$idle" -ge "$IDLE_S" ]; then
+          if [ "$idle" -ge 120 ]; then do_off "no stream for $(( idle / 60 )) min"; else do_off "no stream for $idle s"; fi
+        fi
+      fi
+    fi
+  else
+    resume_pending
+    undrain
+  fi
+  check_resumed
+  write_metrics
+}
+
+# Each request file is read and removed; a refusal of one does not stop the other.
+do_request() {
+  local f r
+  for f in "$REQUEST" "$API_REQUEST"; do
+    [ -f "$f" ] || continue
+    r=$(head -c 16 "$f" | tr -d '[:space:]')
+    rm -f "$f"
+    case "$r" in
+      on) (do_on) ;;
+      off) do_off "requested" ;;
+      *) log "ignored a request that was neither on nor off" ;;
+    esac
+  done
+}
+
+label() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n'; }
+
+write_metrics() {
+  [ -d "$TEXTFILE_DIR" ] || return 0
+  local tmp active=0 since=0 waiting=0 idle=0 refused_at=0
+  [ -e "$STATE/active" ] && { active=1; since=$(cat "$STATE/active"); }
+  [ -s "$JOBS" ] && waiting=$(awk -F'\t' '$3 == "suspended" && $6 == 0' "$JOBS" | wc -l)
+  [ -e "$STATE/idle_since" ] && idle=$(( $(now) - $(cat "$STATE/idle_since") ))
+  [ -e "$STATE/refused_at" ] && refused_at=$(cat "$STATE/refused_at")
+  tmp=$(mktemp "$TEXTFILE_DIR/.homelab_gaming.XXXXXX")
+  {
+    echo "# HELP homelab_gaming_active 1 while gaming mode is on."
+    echo "# TYPE homelab_gaming_active gauge"
+    echo "homelab_gaming_active $active"
+    echo "# HELP homelab_gaming_since_timestamp_seconds When gaming mode started (0: off)."
+    echo "# TYPE homelab_gaming_since_timestamp_seconds gauge"
+    echo "homelab_gaming_since_timestamp_seconds $since"
+    echo "# HELP homelab_gaming_jobs_waiting_resume Slurm jobs gaming mode suspended and has not resumed yet."
+    echo "# TYPE homelab_gaming_jobs_waiting_resume gauge"
+    echo "homelab_gaming_jobs_waiting_resume $waiting"
+    echo "# HELP homelab_gaming_job_info The jobs paused in the latest gaming session."
+    echo "# TYPE homelab_gaming_job_info gauge"
+    if [ -s "$JOBS" ]; then
+      while IFS=$'\t' read -r id name action _ _ resumed _ _ check; do
+        printf 'homelab_gaming_job_info{job_id="%s",name="%s",action="%s",resumed="%s",check="%s"} 1\n' \
+          "$(label "$id")" "$(label "$name")" "$action" "$([ "$resumed" -gt 0 ] && echo yes || echo no)" "$check"
+      done < "$JOBS"
+    fi
+    echo "# HELP homelab_gaming_affected_jobs_total Resumed jobs whose log shows a step cut short by the pause."
+    echo "# TYPE homelab_gaming_affected_jobs_total counter"
+    echo "homelab_gaming_affected_jobs_total $(cat "$STATE/affected_total" 2>/dev/null || echo 0)"
+    echo "# HELP homelab_gaming_encoder_sessions Video streams being encoded on the GPU."
+    echo "# TYPE homelab_gaming_encoder_sessions gauge"
+    echo "homelab_gaming_encoder_sessions $(encoder_sessions)"
+    echo "# HELP homelab_gaming_idle_seconds How long gaming mode has been on with no stream."
+    echo "# TYPE homelab_gaming_idle_seconds gauge"
+    echo "homelab_gaming_idle_seconds $idle"
+    echo "# HELP homelab_gaming_memory_available_bytes Memory free for the games."
+    echo "# TYPE homelab_gaming_memory_available_bytes gauge"
+    echo "homelab_gaming_memory_available_bytes $(( $(avail_mb) * 1048576 ))"
+    echo "# HELP homelab_gaming_memory_needed_bytes Memory the games need."
+    echo "# TYPE homelab_gaming_memory_needed_bytes gauge"
+    echo "homelab_gaming_memory_needed_bytes $(( NEED_MB * 1048576 ))"
+    echo "# HELP homelab_gaming_last_refusal_timestamp_seconds When gaming mode last refused to start (0: never)."
+    echo "# TYPE homelab_gaming_last_refusal_timestamp_seconds gauge"
+    echo "homelab_gaming_last_refusal_timestamp_seconds $refused_at"
+    if [ -s "$STATE/refused" ]; then
+      echo "# HELP homelab_gaming_refusal_info Why gaming mode last refused to start."
+      echo "# TYPE homelab_gaming_refusal_info gauge"
+      printf 'homelab_gaming_refusal_info{reason="%s"} 1\n' "$(label "$(cat "$STATE/refused")")"
+    fi
+  } > "$tmp"
+  chmod 0644 "$tmp"
+  mv "$tmp" "$TEXTFILE_DIR/homelab_gaming.prom"
+}
+
+do_status() {
+  if [ -e "$STATE/active" ]; then echo "gaming mode: on since $(date -d "@$(cat "$STATE/active")" '+%F %T')"
+  else echo "gaming mode: off"; fi
+  [ -s "$STATE/refused" ] && echo "last refusal: $(cat "$STATE/refused")"
+  echo "memory free: $(avail_mb) MB (games need $NEED_MB MB); streams: $(encoder_sessions)"
+  if [ -s "$JOBS" ]; then
+    echo "jobs paused in the latest session (id, name, action, resumed, check):"
+    awk -F'\t' '{printf "  %s  %s  %s  %s  %s\n", $1, $2, $3, ($6 > 0 ? "resumed" : "not resumed"), $9}' "$JOBS"
+  fi
+}
+
+mkdir -p "$STATE"
+case "${1:-}" in
+  status) do_status; exit 0 ;;
+  on|off|tick|request) ;;
+  *) echo "usage: homelab-gaming on|off [why]|tick|request|status" >&2; exit 2 ;;
+esac
+exec 9> /run/lock/homelab-gaming.lock
+flock -w 300 9 || { log "busy: another run held the lock for 5 minutes"; exit 1; }
+case "$1" in
+  on) do_on ;;
+  off) do_off "${2:-requested}" ;;
+  tick) do_tick ;;
+  request) do_request ;;
+esac

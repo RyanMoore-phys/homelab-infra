@@ -161,6 +161,42 @@ tests:
               summary: "Slurm node node1 has been unavailable for 3 days"
               description: "Drained or down for 3 days: a drained reboot waiting on a long job, or a node someone took out and did not bring back."
 
+  - name: jobs left suspended after gaming ended; quiet while gaming is on
+    interval: 1m
+    input_series:
+      - series: 'homelab_gaming_active{job="node", instance="main:9100"}'
+        values: '1x5 0x20'
+      - series: 'homelab_gaming_jobs_waiting_resume{job="node", instance="main:9100"}'
+        values: '2x25'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GamingLeftJobsSuspended
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: GamingLeftJobsSuspended
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: GamingLeftJobsSuspended
+        exp_alerts:
+          - exp_labels: {severity: warning, job: node, instance: "main:9100"}
+            exp_annotations:
+              summary: "main:9100: 2 Slurm jobs still suspended after gaming ended"
+              description: >-
+                Gaming mode is off but has not resumed the jobs it paused. See `homelab-gaming status`
+                and /var/log/homelab-gaming.log on that machine; `scontrol resume <job>` resumes one by hand.
+
+  - name: jobs resumed when gaming ended, no alert
+    interval: 1m
+    input_series:
+      - series: 'homelab_gaming_active{job="node", instance="main:9100"}'
+        values: '1x5 0x20'
+      - series: 'homelab_gaming_jobs_waiting_resume{job="node", instance="main:9100"}'
+        values: '2x5 0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GamingLeftJobsSuspended
+        exp_alerts: []
+
   - name: an NFS client without its share
     interval: 1m
     input_series:

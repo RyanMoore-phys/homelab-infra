@@ -1,0 +1,146 @@
+---
+# Gaming mode on the gateway (ADR-0012): the switch that pauses this machine's
+# Slurm work and gives it back. The games container comes later; until its
+# compose file exists, the switch only pauses and resumes Slurm.
+
+# The stream's keyboard is a real input device on this machine, so the kernel's
+# SysRq keys (reboot, remount read-only) would reach it from a streaming device.
+# Turned off: a compromised TV box must not be able to reboot the router.
+- name: Turn off the kernel's SysRq keys
+  ansible.posix.sysctl:
+    name: kernel.sysrq
+    value: "0"
+    sysctl_file: /etc/sysctl.d/60-homelab-gaming.conf
+    reload: true
+
+# scontrol, squeue and sinfo, to suspend and resume the jobs on this machine.
+- name: Install the Slurm client tools
+  ansible.builtin.apt:
+    name: slurm-client
+    state: present
+
+- name: Make the gaming directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /var/lib/homelab-gaming, mode: "0700"}
+    - {path: "{{ gaming_state_dir }}", mode: "0700"}
+    - {path: /etc/homelab-gaming, mode: "0755"}
+
+# The request directory lives in /run, so systemd recreates it at every boot.
+- name: Keep the request directory across reboots
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/homelab-gaming.conf
+    content: |
+      # Managed by Ansible (gaming role). Where "on" and "off" requests arrive; the
+      # games container's user may write here (Stop gaming, Quit Game), nothing more.
+      d {{ gaming_request_dir }} 0770 root {{ gaming_group }} -
+      # The display's X cookie, readable only by the games container's user.
+      d {{ gaming_x_dir }} 0755 root root -
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Create the gaming request directory
+
+- name: Write the gaming mode script
+  ansible.builtin.template:
+    src: homelab-gaming.j2
+    dest: /usr/local/sbin/homelab-gaming
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the gaming mode units
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-gaming-request.path
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Watch for gaming mode requests
+
+        [Path]
+        PathExists={{ gaming_request_dir }}/request
+        PathExists={{ gaming_api_request_dir }}/request
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: homelab-gaming-request.service
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Act on a gaming mode request (on or off)
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-gaming request
+    - name: homelab-gaming-tick.service
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Gaming mode: stop when idle, resume paused jobs, publish metrics
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-gaming tick
+    - name: homelab-gaming-tick.timer
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Gaming mode, every minute
+
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec=1min
+        AccuracySec=10s
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: gaming_units
+
+- name: Rotate the gaming mode log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/homelab-gaming
+    content: |
+      # Managed by Ansible (gaming role).
+      {{ gaming_log }} {
+        monthly
+        rotate 12
+        compress
+        missingok
+        notifempty
+      }
+    owner: root
+    group: root
+    mode: "0644"
+
+# In check mode the unit files are not written yet, so there is nothing to start.
+- name: Start watching for requests, and the minute timer
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop:
+    - homelab-gaming-request.path
+    - homelab-gaming-tick.timer
+  when: not ansible_check_mode or gaming_units is not changed
+
+# Everything a streaming device can reach, unprivileged in a container.
+- name: The games container and its display
+  ansible.builtin.import_tasks: container.yml
+
+# The Start/Stop buttons' service.
+- name: The Start and Stop buttons' service
+  ansible.builtin.import_tasks: control.yml

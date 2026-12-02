@@ -1,0 +1,22 @@
+---
+# RomM, the game library (ADR-0012): add games from a browser, see them by
+# console. It reads and writes the games share, which the games container on
+# the GPU machine plays from.
+romm_dir: /srv/romm
+romm_games_share: /srv/games
+
+# Pinned by digest as well as tag (ADR-0011). To upgrade, change both.
+romm_image: rommapp/romm:5.4.1@sha256:8677fb7b81b1d3db20b849e989a1dadc2a11159e51eb34a2acdcb01102274edf
+romm_db_image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
+
+# Bound to this machine's lab address only; the gateway publishes it to the
+# tailnet over HTTPS (ADR-0003).
+romm_bind: "{{ lab_ip }}"
+romm_port: 8090
+
+# This machine has four threads and other services: keep RomM's share small.
+romm_scan_workers: 2
+romm_web_workers: 2
+
+# The database is dumped nightly into a folder the backups include.
+romm_dump_calendar: "*-*-* 01:30:00"

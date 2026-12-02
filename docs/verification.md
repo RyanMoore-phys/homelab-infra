@@ -123,6 +123,32 @@ and 30 days of root logins) and the GitHub API.
 | Prometheus back, and given time to stop | `docker inspect`; readiness; the watchdog ([PM-005](postmortems/pm-005-prometheus-stopped-after-a-reboot.md)) | stop timeout 120 s; ready with every target up at 02:06 UTC; "Monitoring is back" at 02:07:46 |
 | Drift | check mode, all four machines, after the apply | `changed=0` on 4/4 |
 
+### Gaming mode, 2026-12-01
+
+[ADR-0012](decisions/0012-gaming-mode-on-the-gpu-gateway.md); [gaming runbook](runbooks/gaming.md). Pausing was tested on dummy Slurm jobs, never on research.
+
+| Control | Test | Result |
+|---|---|---|
+| Docker cannot touch routing | firewall, nftables, forwarding and interfaces compared before and after installing Docker; a node's internet through the gateway | identical; no bridge network; the node reached the internet |
+| Pause and resume | two dummy jobs holding an open `run.log`; one logs the step warning when it wakes | both suspended and the gateway drained; resumed and undrained; the warning job marked affected, the other clean |
+| Campaign jobs are never touched | a dummy job named `sw_*` on the gateway, then Start | refused, the reason published as a metric; the job kept running |
+| Memory short | Start with the threshold above the machine's memory | newest job requeued first, both released from hold; a requeued job restarts by itself after 136 s |
+| Idle stop | gaming on, no stream, a 30 s limit for the test | stopped by itself |
+| Request file | "on", "off" and junk written to it | acted on, acted on, ignored and removed |
+| Alert reaches the phone | a published "gaming off, 1 job still suspended" | GamingLeftJobsSuspended on the phone after 10 minutes; cleared when the real value returned |
+| Container unprivileged | inside the running container | uid 1500; capabilities 0 (effective and bounding); no new privileges; no block devices; `mount` refused; binding port 900 refused; no Docker socket; read-only root; no setuid programs; the host's folders not visible |
+| Sunshine only on the tailnet | port 47989 from a lab node and from the tailnet; Sunshine's web page from the tailnet | blocked; open; 403 |
+| SysRq keys off | `sysctl kernel.sysrq` on the gateway | 0 |
+| Buttons refuse | no token; a wrong token; a foreign origin; a browser preflight from a foreign page; the preflight from either Grafana address | 401; 401; 403; 403; 204 |
+| Buttons work | Start, then Stop, pressed in Grafana from both of its addresses (owner) | gaming on, then off; each answered in about 2 s |
+| Games share | a write from the gateway and from node1; a mount from node2 | stored as 1500:1500; node2 refused |
+| RomM | its listening address; its page over the tailnet | node1's lab address only, the database not published; HTTP 200 |
+| Stream | Moonlight on the owner's Mac over the tailnet | 1080p at 59 fps, about 1 ms to encode a frame, direct path; sound and keyboard work; Stop gaming and Quit Game end it |
+
+Still open: the emulators with real games (and the memory threshold measured with one running); the "back to
+the menu" controller combination in the PS2, GameCube, Wii, DS and PSP emulators; streaming with no monitor
+attached; a TV box with its tailnet rule.
+
 ## Access
 
 | Control | Allowed path (must work) | Refused path (must fail) | Result |

@@ -36,6 +36,8 @@ syntax: setup ## Playbook syntax against the example inventory
 
 scripts: setup ## Render the roles' shell-script templates and shellcheck them
 	$(BIN)/python scripts/check-script-templates.py
+	$(BIN)/python -m py_compile roles/gaming/files/homelab-gaming-control.py
+	$(BIN)/python -m json.tool roles/grafana_dashboards/files/homelab-gaming.json > /dev/null
 
 rules: ## Alert rules' unit tests (promtool, in the Prometheus image node1 runs; needs Docker)
 	docker run --rm -v "$(CURDIR)/roles/alerting/files/rules:/rules:ro" --entrypoint promtool \

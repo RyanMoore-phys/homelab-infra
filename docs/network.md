@@ -100,6 +100,9 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | gateway | 53 | dnsmasq | yes | yes | no |
 | gateway | 9100, 9835/tcp | node / GPU exporters | yes | yes | no |
 | gateway | 443, 8443, 8444/tcp | `tailscale serve`: wiki, Grafana, ntfy (HTTPS) | no | yes | no |
+| gateway | 8445, 8446/tcp | `tailscale serve`: RomM, the gaming Start/Stop buttons (HTTPS; the buttons' service listens on localhost) | no | yes | no |
+| gateway | 47984, 47989, 48010/tcp; 47998-48000/udp | Sunshine, only while gaming mode is on ([ADR-0012](decisions/0012-gaming-mode-on-the-gpu-gateway.md)) | no (blocked) | yes | no |
+| gateway | 47990/tcp | Sunshine's web page (answers this machine only) | no | refused (403) | no |
 | gateway | 2586/tcp | ntfy (deny-all; publishers use tokens, the owner a login) | **node1 only** (node2: refused) | yes: the subnet route reaches the lab address ahead of ufw; an anonymous read gets 403 | no |
 | gateway | 6818/tcp | slurmd | **Slurm controller only** | no | no |
 | gateway | 60001-60100/tcp | srun callbacks | not open (multi-node steps start on node0) | no | no |
@@ -113,6 +116,7 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | node0 | 25565/tcp | game server (stopped: allowed, but nothing listening) | yes (lab trust) | yes | no |
 | node0 | 6817/tcp | slurmctld | yes | via gateway | no |
 | node1 | 3000, 8080/tcp | Grafana, wiki (lab address) | yes | via gateway | no |
+| node1 | 8090/tcp | RomM (lab address; its database is not published) | yes | via gateway | no |
 | node1 | 9090/tcp | Prometheus | **localhost only** | no | no |
 | node1 | 9093/tcp | Alertmanager | **not published** (the monitoring Compose network only) | no | no |
 | node1, node2 | 8000/tcp | restic rest-server (append-only; each machine's login reaches only its own repository) | yes (lab address only) | via gateway | no |

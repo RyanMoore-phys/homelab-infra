@@ -1,0 +1,10 @@
+---
+# Homelab dashboards for the monitoring stack's Grafana (ADR-0012). Grafana
+# loads every JSON file in this folder (it rescans every 30 s); the folder
+# belongs to the monitoring stack, so only files named homelab-* are ours.
+grafana_dashboards_dir: "/home/{{ ansible_user }}/skybot-monitor/grafana/provisioning/dashboards"
+# The machine that runs gaming mode and publishes its buttons and RomM.
+grafana_gaming_host: "{{ groups['gaming'][0] }}"
+grafana_gateway_host: "{{ groups['router'][0] }}"
+grafana_gaming_control_port: 8446
+grafana_romm_port: 8445

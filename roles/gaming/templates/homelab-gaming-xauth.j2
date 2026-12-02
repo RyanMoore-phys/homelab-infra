@@ -1,0 +1,12 @@
+#!/bin/sh
+# Managed by Ansible (gaming role). Run before the gaming display starts:
+# a fresh X cookie each time, readable only by the games container's user.
+set -eu
+dir="{{ gaming_x_dir }}"
+install -d -m 0755 "$dir"
+file="$dir/Xauthority"
+rm -f "$file"
+umask 077
+xauth -q -f "$file" add :0 MIT-MAGIC-COOKIE-1 "$(mcookie)"
+chown {{ gaming_uid }}:{{ gaming_gid }} "$file"
+chmod 0400 "$file"

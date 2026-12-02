@@ -1,0 +1,951 @@
+{
+  "uid": "homelab-gaming",
+  "title": "Gaming",
+  "tags": [
+    "homelab"
+  ],
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "timezone": "",
+  "graphTooltip": 0,
+  "description": "Gaming mode on main (ADR-0012). Managed by Ansible (grafana_dashboards role); edits here are overwritten.",
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "prometheus",
+          "uid": "rack-prometheus"
+        },
+        "enable": true,
+        "iconColor": "purple",
+        "name": "Gaming on/off",
+        "expr": "changes(max(homelab_gaming_active)[2m:30s]) > 0",
+        "step": "30s",
+        "titleFormat": "Gaming mode changed"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Gaming mode",
+      "description": "On while the games container runs and the research jobs on main are paused.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_active)",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Off",
+                  "color": "text",
+                  "index": 0
+                },
+                "1": {
+                  "text": "On",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 2,
+      "type": "volkovlabs-form-panel",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "The research jobs on main are paused: suspended, or requeued if memory is short. Then the games start. If a research campaign stage or campaign job is running, nothing is paused and Start says why. It answers within about a minute.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "targets": [],
+      "options": {
+        "layout": {
+          "variant": "none",
+          "padding": 0,
+          "sections": []
+        },
+        "buttonGroup": {
+          "orientation": "center",
+          "size": "lg"
+        },
+        "submit": {
+          "variant": "custom",
+          "backgroundColor": "#73BF69",
+          "foregroundColor": "#FFFFFF",
+          "icon": "play",
+          "text": "Start gaming"
+        },
+        "reset": {
+          "variant": "hidden",
+          "text": "Reset",
+          "icon": "process",
+          "backgroundColor": "purple",
+          "foregroundColor": "yellow"
+        },
+        "saveDefault": {
+          "variant": "hidden",
+          "text": "Save default",
+          "icon": "save"
+        },
+        "initial": {
+          "method": "-",
+          "code": "",
+          "contentType": "application/json",
+          "highlight": false,
+          "highlightColor": "red"
+        },
+        "update": {
+          "method": "POST",
+          "url": "__CONTROL_URL__/gaming/start",
+          "header": [
+            {
+              "name": "X-Gaming-Token",
+              "value": "__CONTROL_TOKEN__"
+            }
+          ],
+          "contentType": "application/json",
+          "payloadMode": "all",
+          "confirm": true,
+          "code": "const r = context.panel.response;\nif (r && r.ok) {\n  r.json().then((j) => context.grafana.notifySuccess(['Gaming', j.message || 'Done.']))\n    .catch(() => context.grafana.notifySuccess(['Gaming', 'Done.']));\n} else if (r) {\n  r.json().then((j) => context.grafana.notifyError(['Gaming', j.error || ('HTTP ' + r.status)]))\n    .catch(() => context.grafana.notifyError(['Gaming', 'HTTP ' + r.status]));\n} else {\n  context.grafana.notifyError(['Gaming', 'The gaming switch on main did not answer. Nothing was changed.']);\n}"
+        },
+        "updateEnabled": "auto",
+        "confirmModal": {
+          "title": "Start gaming?",
+          "body": "The research jobs on main are paused: suspended, or requeued if memory is short. Then the games start. If a research campaign stage or campaign job is running, nothing is paused and Start says why. It answers within about a minute.",
+          "confirm": "Yes, start gaming",
+          "cancel": "Cancel",
+          "columns": {
+            "include": [],
+            "name": "Label",
+            "oldValue": "Old Value",
+            "newValue": "New Value"
+          },
+          "elementDisplayMode": "modified"
+        },
+        "elements": [],
+        "sync": false
+      }
+    },
+    {
+      "id": 3,
+      "type": "volkovlabs-form-panel",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "description": "The games stop, the stream ends, and the paused research jobs resume.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "targets": [],
+      "options": {
+        "layout": {
+          "variant": "none",
+          "padding": 0,
+          "sections": []
+        },
+        "buttonGroup": {
+          "orientation": "center",
+          "size": "lg"
+        },
+        "submit": {
+          "variant": "custom",
+          "backgroundColor": "#F2495C",
+          "foregroundColor": "#FFFFFF",
+          "icon": "square-shape",
+          "text": "Stop gaming"
+        },
+        "reset": {
+          "variant": "hidden",
+          "text": "Reset",
+          "icon": "process",
+          "backgroundColor": "purple",
+          "foregroundColor": "yellow"
+        },
+        "saveDefault": {
+          "variant": "hidden",
+          "text": "Save default",
+          "icon": "save"
+        },
+        "initial": {
+          "method": "-",
+          "code": "",
+          "contentType": "application/json",
+          "highlight": false,
+          "highlightColor": "red"
+        },
+        "update": {
+          "method": "POST",
+          "url": "__CONTROL_URL__/gaming/stop",
+          "header": [
+            {
+              "name": "X-Gaming-Token",
+              "value": "__CONTROL_TOKEN__"
+            }
+          ],
+          "contentType": "application/json",
+          "payloadMode": "all",
+          "confirm": true,
+          "code": "const r = context.panel.response;\nif (r && r.ok) {\n  r.json().then((j) => context.grafana.notifySuccess(['Gaming', j.message || 'Done.']))\n    .catch(() => context.grafana.notifySuccess(['Gaming', 'Done.']));\n} else if (r) {\n  r.json().then((j) => context.grafana.notifyError(['Gaming', j.error || ('HTTP ' + r.status)]))\n    .catch(() => context.grafana.notifyError(['Gaming', 'HTTP ' + r.status]));\n} else {\n  context.grafana.notifyError(['Gaming', 'The gaming switch on main did not answer. Nothing was changed.']);\n}"
+        },
+        "updateEnabled": "auto",
+        "confirmModal": {
+          "title": "Stop gaming?",
+          "body": "The games stop, the stream ends, and the paused research jobs resume.",
+          "confirm": "Yes, stop gaming",
+          "cancel": "Cancel",
+          "columns": {
+            "include": [],
+            "name": "Label",
+            "oldValue": "Old Value",
+            "newValue": "New Value"
+          },
+          "elementDisplayMode": "modified"
+        },
+        "elements": [],
+        "sync": false
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Streams",
+      "description": "Video streams the GPU is encoding now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_encoder_sessions)",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Research jobs paused",
+      "description": "Slurm jobs suspended by gaming mode and not resumed yet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_jobs_waiting_resume)",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "No stream for",
+      "description": "Gaming stops by itself 15 minutes after the last stream ends.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_idle_seconds)",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 7,
+      "type": "text",
+      "title": "How to play",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 8,
+        "h": 10
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "### Play\n1. Press **Start gaming**. It answers within about a minute.\n2. In Moonlight: **main**, then **Games**.\n3. To stop: **Stop gaming** in the games menu, **Quit Game** in Moonlight, or **Stop gaming** here. Forgot? It stops by itself 15 minutes after the last stream.\n\n### Add games\n[RomM, the game library](__ROMM_URL__): upload a game under its console.\n\n### Controls\nGames menu: **A** chooses, **B** goes back, **Menu** opens the settings.\nLeave the stream only: hold **Menu + View + LB + RB** on a controller, or press **Ctrl+Option+Shift+Q** on a Mac.\n",
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Why Start was last refused",
+      "description": "Start refuses while a research campaign stage or campaign job runs on main.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 10,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "homelab_gaming_refusal_info",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "reason": true
+            },
+            "indexByName": {
+              "reason": 0
+            },
+            "renameByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Last refused",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_last_refusal_timestamp_seconds) * 1000",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "dateTimeFromNow",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "never",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Research jobs in the latest session",
+      "description": "action: suspended (frozen) or requeued (restarts later). check: clean, or affected when the job's log shows a step cut short by the pause.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 7,
+        "w": 16,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "homelab_gaming_job_info",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "job_id": true,
+              "name": true,
+              "action": true,
+              "resumed": true,
+              "check": true
+            },
+            "indexByName": {
+              "job_id": 0,
+              "name": 1,
+              "action": 2,
+              "resumed": 3,
+              "check": 4
+            },
+            "renameByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "GPU",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(nvidia_smi_utilization_gpu_ratio{instance=~\"main:.*\"}) * 100",
+          "range": true,
+          "instant": false,
+          "legendFormat": "load"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(nvidia_smi_utilization_encoder_ratio{instance=~\"main:.*\"}) * 100",
+          "range": true,
+          "instant": false,
+          "legendFormat": "video encoder"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "GPU memory and temperature",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 14,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(nvidia_smi_memory_used_bytes{instance=~\"main:.*\"})",
+          "range": true,
+          "instant": false,
+          "legendFormat": "memory used"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(nvidia_smi_temperature_gpu{instance=~\"main:.*\"})",
+          "range": true,
+          "instant": false,
+          "legendFormat": "temperature (C)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "temperature (C)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Memory for the games",
+      "description": "If less is free after pausing, the newest research job is requeued.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 14,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_memory_available_bytes)",
+          "range": true,
+          "instant": false,
+          "legendFormat": "free on main"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_memory_needed_bytes)",
+          "range": true,
+          "instant": false,
+          "legendFormat": "the games need"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Stream upload over the tailnet",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "sum(rate(node_network_transmit_bytes_total{instance=~\"main:.*\", device=\"tailscale0\"}[2m])) * 8",
+          "range": true,
+          "instant": false,
+          "legendFormat": "main to the tailnet"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ],
+  "templating": {
+    "list": []
+  }
+}

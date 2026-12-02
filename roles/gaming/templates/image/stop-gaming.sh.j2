@@ -1,0 +1,4 @@
+#!/bin/sh
+# Managed by Ansible (gaming role). "Stop gaming" in the games menu, and
+# Moonlight's Quit Game: ask the host to stop gaming mode and resume research.
+echo off > "{{ gaming_request_dir }}/request"

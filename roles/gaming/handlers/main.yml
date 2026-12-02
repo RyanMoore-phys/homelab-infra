@@ -1,0 +1,28 @@
+---
+- name: Create the gaming request directory
+  ansible.builtin.command: systemd-tmpfiles --create /etc/tmpfiles.d/homelab-gaming.conf
+  changed_when: true
+  when: not ansible_check_mode
+
+- name: Apply the uinput rule
+  ansible.builtin.shell: udevadm control --reload && modprobe uinput && udevadm trigger --sysname-match=uinput
+  changed_when: true
+  when: not ansible_check_mode
+
+- name: Restart Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    state: restarted
+  when: not ansible_check_mode
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Restart the buttons service
+  ansible.builtin.systemd_service:
+    name: homelab-gaming-control.service
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode

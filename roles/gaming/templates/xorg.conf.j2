@@ -1,0 +1,32 @@
+# Managed by Ansible (gaming role). The gaming display (ADR-0012): Xorg on the
+# NVIDIA card, run only while gaming mode is on. No window manager: the games
+# menu fills the screen.
+Section "ServerLayout"
+    Identifier "layout"
+    Screen 0 "screen"
+EndSection
+
+Section "Files"
+    ModulePath "/usr/lib/x86_64-linux-gnu/nvidia/xorg"
+    ModulePath "/usr/lib/xorg/modules"
+EndSection
+
+Section "ServerFlags"
+    Option "AutoAddGPU" "false"
+    # No Ctrl+Alt+Backspace, no switching to a text console from the keyboard.
+    Option "DontZap" "true"
+    Option "DontVTSwitch" "true"
+EndSection
+
+Section "Device"
+    Identifier "nvidia"
+    Driver "nvidia"
+    BusID "{{ gaming_gpu_busid }}"
+    Option "AllowEmptyInitialConfiguration" "true"
+EndSection
+
+Section "Screen"
+    Identifier "screen"
+    Device "nvidia"
+    DefaultDepth 24
+EndSection

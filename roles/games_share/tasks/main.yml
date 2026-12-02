@@ -1,0 +1,30 @@
+---
+# On the NFS server: the share's owner and its folders. The export itself is an
+# entry in the inventory's nfs_exports, written by the nfs_server role.
+- name: Make the games share's owner group
+  ansible.builtin.group:
+    name: "{{ games_share_owner }}"
+    gid: "{{ games_share_gid }}"
+    system: true
+
+- name: Make the games share's owner
+  ansible.builtin.user:
+    name: "{{ games_share_owner }}"
+    uid: "{{ games_share_uid }}"
+    group: "{{ games_share_owner }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+# Group-writable, and new files keep the group (setgid).
+- name: Make the games share's folders
+  ansible.builtin.file:
+    path: "{{ games_share_path }}/{{ item }}"
+    state: directory
+    owner: "{{ games_share_uid }}"
+    group: "{{ games_share_gid }}"
+    mode: "2775"
+  loop: >-
+    {{ ['', 'library', 'library/roms', 'library/bios', 'saves', 'states', 'config', 'romm', 'romm/assets']
+       + (games_share_systems | map('regex_replace', '^', 'library/roms/') | list)
+       + (games_share_bios_systems | map('regex_replace', '^', 'library/bios/') | list) }}

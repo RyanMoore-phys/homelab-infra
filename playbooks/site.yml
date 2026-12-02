@@ -16,15 +16,40 @@
     - router
     - ntfy
 
+# The games share's folders first: the nfs_server role exports them (ADR-0012).
+- name: Games share folders on the NFS server
+  hosts: nfs_server
+  roles:
+    - games_share
+
 - name: Shared storage
   hosts: nfs_server
   roles:
     - nfs_server
 
+- name: Mount the games share where it is used
+  hosts: gaming:games_library
+  tasks:
+    - name: Mount the games share
+      ansible.builtin.import_role:
+        name: games_share
+        tasks_from: client
+
 - name: Slurm cluster
   hosts: slurm_nodes
   roles:
     - slurm
+
+# After Slurm: gaming mode pauses and resumes this machine's Slurm jobs.
+- name: Gaming mode on the machine with the GPU
+  hosts: gaming
+  roles:
+    - gaming
+
+- name: The game library
+  hosts: games_library
+  roles:
+    - romm
 
 # The servers first: they make each client's secrets, which the clients read.
 - name: Backup repositories
@@ -42,3 +67,4 @@
   roles:
     - prometheus_targets
     - alerting
+    - grafana_dashboards

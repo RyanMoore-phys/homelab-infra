@@ -1,0 +1,54 @@
+#!/bin/bash
+# Managed by Ansible (gaming role). Start of the games container (ADR-0012).
+# Runs as an unprivileged user with no capabilities. Sunshine streams the
+# display that Xorg shows on the host; ES-DE is the games menu. Quitting ES-DE
+# on purpose (exit 0) stops gaming mode; a crash restarts it.
+set -u
+export HOME="{{ gaming_home }}"
+export XDG_RUNTIME_DIR="/run/user/{{ gaming_uid }}"
+export DISPLAY=:0
+export XAUTHORITY="{{ gaming_x_dir }}/Xauthority"
+REQUEST="{{ gaming_request_dir }}/request"
+SEED=/opt/homelab/esde
+
+mkdir -p "$HOME/ES-DE/custom_systems" "$HOME/ES-DE/gamelists/gaming" "$HOME/ES-DE/settings"
+# Ours, refreshed at every start: the "Stop gaming and help" entries.
+cp -f "$SEED/custom_systems/es_systems.xml" "$HOME/ES-DE/custom_systems/"
+cp -f "$SEED/gamelists/gaming/gamelist.xml" "$HOME/ES-DE/gamelists/gaming/"
+# Seeds, written once: whatever the owner later changes in ES-DE wins.
+[ -e "$HOME/ES-DE/settings/es_settings.xml" ] || cp "$SEED/es_settings.xml" "$HOME/ES-DE/settings/"
+for dir in "$SEED"/gamelists/*/; do
+  system=$(basename "$dir")
+  [ "$system" = gaming ] && continue
+  [ -e "$HOME/ES-DE/gamelists/$system/gamelist.xml" ] && continue
+  mkdir -p "$HOME/ES-DE/gamelists/$system"
+  cp "$dir/gamelist.xml" "$HOME/ES-DE/gamelists/$system/"
+done
+if [ ! -e "$HOME/.config/retroarch/retroarch.cfg" ]; then
+  mkdir -p "$HOME/.config/retroarch"
+  cp "$SEED/retroarch.cfg" "$HOME/.config/retroarch/"
+fi
+
+eval "$(dbus-launch --sh-syntax)"
+pulseaudio --start --exit-idle-time=-1 --disallow-exit 2>/dev/null || true
+
+sunshine /config/sunshine.conf &
+sunshine_pid=$!
+# Sunshine stops first, so the stream's keyboard is gone before anything else.
+stop() {
+  kill "$sunshine_pid" 2>/dev/null
+  wait "$sunshine_pid" 2>/dev/null
+  kill "$(jobs -p)" 2>/dev/null
+  exit 0
+}
+trap stop TERM INT
+
+(
+  while true; do
+    /opt/ES-DE/AppRun >> "$XDG_RUNTIME_DIR/es-de.log" 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then echo off > "$REQUEST"; break; fi
+    sleep 2
+  done
+) &
+wait

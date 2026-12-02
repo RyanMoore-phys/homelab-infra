@@ -1,0 +1,10 @@
+# Managed by Ansible (romm role). RomM's settings. The library uses ES-DE's
+# folder names (roms/<console>), which RomM already recognises.
+exclude:
+  roms:
+    single_file:
+      extensions: [xml, txt, nfo]
+      names: ["._*", "*.srm", "*.sav"]
+    multi_file:
+      # ES-DE's media folders are not games.
+      names: [downloaded_media, media, covers, screenshots, videos, manuals, miximages, marquees]

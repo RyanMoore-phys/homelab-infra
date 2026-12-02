@@ -1,0 +1,40 @@
+---
+# The Gaming dashboard. Its token and the tailnet name are filled in here, at
+# deploy, from the machines themselves; the repository holds placeholders only.
+# The file is readable by Grafana (group root) and its owner, nobody else.
+- name: Look for the buttons' token on the gaming machine
+  ansible.builtin.stat:
+    path: /etc/homelab-gaming/control.token
+  delegate_to: "{{ grafana_gaming_host }}"
+  register: grafana_token_file
+
+- name: Read the buttons' token
+  ansible.builtin.slurp:
+    src: /etc/homelab-gaming/control.token
+  delegate_to: "{{ grafana_gaming_host }}"
+  register: grafana_token
+  no_log: true
+  when: grafana_token_file.stat.exists
+
+- name: Read the gateway's tailnet name
+  ansible.builtin.command: tailscale status --json
+  delegate_to: "{{ grafana_gateway_host }}"
+  register: grafana_ts_status
+  changed_when: false
+  check_mode: false
+
+- name: Install the Gaming dashboard
+  vars:
+    grafana_ts_name: "{{ (grafana_ts_status.stdout | from_json).Self.DNSName | regex_replace('\\.$', '') }}"
+  ansible.builtin.copy:
+    dest: "{{ grafana_dashboards_dir }}/homelab-gaming.json"
+    content: >-
+      {{ lookup('ansible.builtin.file', 'homelab-gaming.json')
+         | replace('__CONTROL_URL__', 'https://' ~ grafana_ts_name ~ ':' ~ grafana_gaming_control_port)
+         | replace('__ROMM_URL__', 'https://' ~ grafana_ts_name ~ ':' ~ grafana_romm_port)
+         | replace('__CONTROL_TOKEN__', grafana_token.content | b64decode | trim) }}
+    owner: "{{ ansible_user }}"
+    group: root
+    mode: "0640"
+  no_log: true
+  when: grafana_token_file.stat.exists

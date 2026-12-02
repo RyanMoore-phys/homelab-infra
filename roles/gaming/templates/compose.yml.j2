@@ -1,0 +1,34 @@
+# Managed by Ansible (gaming role). The games container (ADR-0012), started and
+# stopped only by homelab-gaming. Everything a streaming device can reach runs
+# here, unprivileged: a numeric user, every capability dropped, no new
+# privileges, a read-only root file system, only the devices it needs, and no
+# Docker socket. Docker on this machine manages no firewall and no bridge, so
+# the container uses the host's network; only the tailnet reaches its ports.
+name: {{ gaming_compose_project }}
+
+services:
+  games:
+    image: {{ gaming_image }}
+    container_name: homelab-games
+    network_mode: host
+    user: "{{ gaming_uid }}:{{ gaming_gid }}"
+    group_add: ["{{ gaming_audio_gid }}", "{{ gaming_render_gid }}"]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+      - /run/user/{{ gaming_uid }}:mode=0700,uid={{ gaming_uid }},gid={{ gaming_gid }}
+    devices:
+      - nvidia.com/gpu=all
+      - /dev/uinput
+      - /dev/snd
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - {{ gaming_x_dir }}:{{ gaming_x_dir }}:ro
+      - {{ gaming_sunshine_dir }}:/config
+      - {{ gaming_games_share }}:/games
+      - {{ gaming_request_dir }}:{{ gaming_request_dir }}
+    mem_limit: 6g
+    restart: "no"

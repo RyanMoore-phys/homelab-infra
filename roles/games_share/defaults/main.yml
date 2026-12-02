@@ -1,0 +1,19 @@
+---
+# The games share (ADR-0012): ROMs, BIOS files, saves and emulator settings on
+# the NFS server, used by the games container on the GPU machine and by the
+# RomM library. Its export squashes every client user to this owner, so files
+# written by either container belong to it whatever user wrote them.
+games_share_path: /srv/games
+games_share_owner: gamelib
+games_share_uid: 1500
+games_share_gid: 1500
+
+# The NFS server that holds the share.
+games_share_server: "{{ groups['nfs_server'][0] }}"
+games_share_mount_options: vers=4.2,proto=tcp,hard,_netdev,nofail
+
+# One folder per console, named as ES-DE and RomM both expect. Add a console by
+# adding its name here (ES-DE's system names: https://es-de.org).
+games_share_systems: [ps2, wii, gc, nds, psx, psp, n64, snes, nes, gba, gb, gbc, megadrive]
+# Consoles whose emulators need a BIOS dumped from your own console.
+games_share_bios_systems: [ps2, psx, nds]

@@ -25,6 +25,8 @@ all:
             - {https_port: 443, target: "http://192.0.2.12:8080"}    # wiki
             - {https_port: 8443, target: "http://192.0.2.12:3000"}   # Grafana
             - {https_port: 8444, target: "http://192.0.2.1:2586"}    # ntfy (alerts to the phone), on this host
+            - {https_port: 8445, target: "http://192.0.2.12:8090"}   # RomM, the game library, on node1 (ADR-0012)
+            - {https_port: 8446, target: "http://127.0.0.1:8781"}   # gaming Start/Stop buttons, on this host (ADR-0012)
           firewall_rules:
             - {port: "22", proto: tcp, from: "192.0.2.0/24", interface: eth1}
             - {port: "53", from: "192.0.2.0/24", interface: eth1}
@@ -76,7 +78,9 @@ all:
           ansible_ssh_common_args: "-o HostKeyAlias=node0"
           lab_ip: 192.0.2.11
           lan_if: eth0
-          backup_paths: [/srv/data, /var/spool/slurmctld]   # the NFS share, the Slurm controller's state
+          backup_paths: [/srv/data, /var/spool/slurmctld, /srv/games]   # the NFS shares, the Slurm controller's state
+          # ROMs, box art and caches come back by themselves (ADR-0012)
+          backup_excludes: [/srv/games/library/roms, /srv/games/home/ES-DE/downloaded_media, /srv/games/home/.cache]
         # The runner container on the runner host reaches that host from its Docker
         # bridge address, not the lab address: also accept the host's Docker networks
         # there (Docker's default pool). Off that host no TCP handshake can complete
@@ -85,7 +89,7 @@ all:
           ansible_ssh_common_args: "-o HostKeyAlias=node1"
           # A Docker volume to back up, a pattern never to back up, and a live
           # SQLite database copied consistently first (its original is excluded)
-          backup_paths: [/var/lib/docker/volumes/monitor_grafana_data/_data]
+          backup_paths: [/var/lib/docker/volumes/monitor_grafana_data/_data, /srv/romm]
           backup_excludes: ["*.zim"]
           backup_sqlite: [/var/lib/docker/volumes/monitor_grafana_data/_data/grafana.db]
           lab_ip: 192.0.2.12
@@ -125,6 +129,12 @@ all:
                 - {host: 192.0.2.12, options: "rw,sync,no_subtree_check,root_squash"}
                 - {host: 192.0.2.13, options: "rw,sync,no_subtree_check,root_squash"}
                 - {host: 192.0.2.1, options: "rw,sync,no_subtree_check,root_squash"}   # the gateway (ADR-0007)
+            - name: games
+              path: /srv/games
+              # The games share (ADR-0012): every client user is squashed to the share's owner (uid 1500)
+              clients:
+                - {host: 192.0.2.1, options: "rw,sync,no_subtree_check,all_squash,anonuid=1500,anongid=1500"}   # the gateway, the games container
+                - {host: 192.0.2.12, options: "rw,sync,no_subtree_check,all_squash,anonuid=1500,anongid=1500"}   # node1, RomM
     slurm_nodes:
       vars:
         slurm_cluster_name: lab
@@ -136,3 +146,14 @@ all:
         gateway: {}
       children:
         lab_nodes:
+    gaming:
+      # The machine with the GPU lends it to the games container (ADR-0012)
+      hosts:
+        gateway:
+          # A research campaign that runs outside Slurm here; gaming refuses while a stage runs
+          gaming_campaign_service: ""
+          gaming_campaign_state_file: ""
+    games_library:
+      # RomM, the game library (ADR-0012)
+      hosts:
+        node1: {}

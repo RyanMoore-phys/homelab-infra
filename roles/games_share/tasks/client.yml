@@ -1,0 +1,14 @@
+---
+# On a machine that uses the games share: mount it at the same path.
+- name: Install the NFS client
+  ansible.builtin.apt:
+    name: nfs-common
+    state: present
+
+- name: Mount the games share
+  ansible.posix.mount:
+    path: "{{ games_share_path }}"
+    src: "{{ hostvars[games_share_server].lab_ip }}:{{ games_share_path }}"
+    fstype: nfs
+    opts: "{{ games_share_mount_options }}"
+    state: mounted

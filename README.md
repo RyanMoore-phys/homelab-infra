@@ -84,6 +84,7 @@ Deeper: [architecture](docs/architecture.md) · [network, packet path and port m
 | Ingress | No port forwards, UPnP off. Tailscale is the only way in; remote traffic goes through the gateway first, with each node's own tailnet address as a fallback ([ADR-0002](docs/decisions/0002-tailscale-only-ingress.md)) | every node sees the owner's sessions arrive from the gateway's lab address; the gateway's upstream side accepts only Tailscale's WireGuard port; the ISP router's settings are checked by hand |
 | SSH | Keys only, no passwords or keyboard-interactive, no X11, root by key only, `MaxAuthTries 3` | `sshd -T` on all four; password login refused |
 | No RSA | SSH offers and accepts no RSA key, and no client still trusts one; apt refuses repositories signed with keys under RSA-3072; container images pinned by digest ([ADR-0011](docs/decisions/0011-no-rsa-in-what-the-lab-trusts.md)) | RSA host key and RSA login key refused on 4/4; the RSA-2048-signed Kubernetes repository refused by apt ([verification](docs/verification.md#no-rsa-and-images-by-digest-2026-11-30)) |
+| Gaming mode | Everything a TV box can reach runs unprivileged in a container (uid 1500, no capabilities, read-only root, no Docker socket); Docker on the gateway cannot touch routing; Start/Stop needs a token and Grafana's own address; a TV box may join the tailnet only under a tag limited to Sunshine ([ADR-0012](docs/decisions/0012-gaming-mode-on-the-gpu-gateway.md)) | checked from inside the container; Sunshine blocked from the lab; the buttons refuse without the token or from other pages ([verification](docs/verification.md#gaming-mode-2026-12-01)) |
 | Credentials | Automation keys pinned with `from=` to the machine that uses it; the owner key has a passphrase. Key files are exclusive: a key not in the inventory is removed, and the role stops unless the owner's key stays | same key from an unlisted source refused; an unused, unpinned root key found on 2026-11-23 is gone; owner, CI and runner keys still log in |
 | Segmentation | Lab reaches the internet but cannot open connections to the home network | from node2: home router times out; internet and DNS work (2026-11-23) |
 | Services | Prometheus on `127.0.0.1`; Grafana and the wiki on node1's lab address, published on the tailnet by the gateway over HTTPS | Prometheus refused from the network; Grafana healthy through the gateway |
@@ -198,6 +199,16 @@ Problems found during the hardening, and what they taught:
     hours earlier ([PM-005](docs/postmortems/pm-005-prometheus-stopped-after-a-reboot.md)).
     ([ADR-0011](docs/decisions/0011-no-rsa-in-what-the-lab-trusts.md))
 
+19. **Pause, don't kill, and assume the screen is hostile.** Gaming mode lends
+    the only GPU to games and gives it back to the research jobs. Freezing a
+    job looked free until the training loop was read: a frozen job can wake
+    with a step timeout expired, so every pause is logged and checked. Asking
+    what a hacked TV could do found two ways in: through the tailnet's subnet
+    route the lab would have taken it for the gateway, NFS included, and
+    through the stream's keyboard it could have rebooted the router with the
+    kernel's SysRq keys. Both are closed, and everything the TV reaches runs
+    with no privileges. ([ADR-0012](docs/decisions/0012-gaming-mode-on-the-gpu-gateway.md))
+
 Full log: [hardening log](docs/security/hardening-log.md). Decisions and their trade-offs: [ADRs](docs/decisions/README.md).
 Incidents, written up blameless with timelines from the records: [postmortems](docs/postmortems/README.md)
 (PM-001 to PM-005, including the 21-hour CI outage a settings change caused).
@@ -250,6 +261,7 @@ What runs by itself, and what is a person's job. Details and trade-offs:
 | Weekly, review | Dependabot pull requests: the pinned actions and CI tools here; the monitoring images in the training project's repository (patch and minor only) | merge; for monitoring images (pinned by tag and digest, which change together), `docker compose pull && docker compose up -d` on node1 |
 | Any time | What each machine still needs: a waiting reboot, pending and held updates, the last unattended run | `make patch-status` (read-only) |
 | Any time | Drift: does every machine still match the code? | `make check`, or deploy in `check` mode: expect `changed=0` |
+| When playing | Start and Stop on Grafana's Gaming dashboard; games added through RomM; it stops by itself 15 minutes after the last stream | [gaming runbook](docs/runbooks/gaming.md) |
 | By hand | Gateway reboots (it routes the lab and runs training outside Slurm); non-security updates (`apt upgrade`; 24 to 35 waiting per machine on 2026-11-23); the held NVIDIA and Kubernetes packages | owner |
 
 Not managed by Ansible yet, so set up and updated by hand: the Docker Compose
@@ -331,6 +343,9 @@ Commands and results: [verification](docs/verification.md).
 - [x] Encrypted, append-only backups of every machine on another machine, with monthly restore tests (2026-11-24)
 - [ ] An off-site copy of the backups (a USB drive kept elsewhere, receiving `restic copy`)
 - [x] No RSA in anything the lab trusts (SSH, apt signing keys), and container images pinned by digest (2026-11-30)
+- [x] Gaming mode: the GPU lent to an unprivileged games container from a Grafana button, research paused and given back (2026-12-01)
+- [ ] The "back to the menu" controller combination in the PS2, GameCube, Wii, DS and PSP emulators, tested with a controller
+- [ ] The tailnet rule for a TV box, before the first one joins ([gaming runbook](docs/runbooks/gaming.md#a-tv-box-on-the-tailnet))
 - [ ] The watchdog repeats "Monitoring is still down" until it is back ([PM-005](docs/postmortems/pm-005-prometheus-stopped-after-a-reboot.md))
 - [x] `authorized_keys` managed exclusively, so a key Ansible does not know about is removed instead of kept (2026-11-23)
 - [ ] The NFS client mounts and the Docker Compose stacks as roles

@@ -1,0 +1,123 @@
+---
+# Gaming mode on the gateway (ADR-0012). One machine has the lab's GPU; gaming
+# mode lends it to a games container and gives it back to Slurm afterwards.
+
+# The Slurm node this machine is.
+gaming_slurm_node: "{{ inventory_hostname }}"
+
+# Where the mode keeps its state, its log and the request file that the
+# Start/Stop button, Moonlight's "Quit Game" and the in-menu "Stop gaming"
+# entry all write ("on" or "off").
+gaming_state_dir: /var/lib/homelab-gaming/state
+gaming_request_dir: /run/homelab-gaming
+gaming_log: /var/log/homelab-gaming.log
+
+# The games container (written by this role once the container is built).
+# While the file does not exist, gaming mode only pauses and resumes Slurm.
+gaming_compose_file: /etc/homelab-gaming/compose.yml
+gaming_compose_project: homelab-gaming
+
+# Free memory the games need. Suspended Slurm jobs keep their memory (the
+# cluster allows them no swap), so if less than this is free after suspending,
+# the most recently started job is requeued instead. Measured with a game
+# running; raise it if a game is killed for memory.
+gaming_memory_needed_mb: 3072
+
+# Gaming stops by itself when no stream has been encoded for this long. This is
+# also how long there is to connect after pressing Start.
+gaming_idle_minutes: 15
+
+# Jobs that measure time are requeued, never suspended: a pause would falsify
+# what they measure.
+gaming_requeue_job_names:
+  - gpubench
+
+# Gaming mode refuses to start while a job whose name matches one of these runs
+# on this machine. The research campaign's own dispatcher cancels any job it
+# finds suspended or requeued, so its jobs are never touched.
+gaming_block_job_patterns:
+  - "sw_*"
+
+# The research campaign that runs outside Slurm on this machine. While its
+# service is active and a stage is running, gaming mode refuses to start.
+# Empty: no campaign to check.
+gaming_campaign_service: ""
+gaming_campaign_state_file: ""
+
+# A suspended training job can wake with one env step timed out, which cuts one
+# episode short; it logs this line when it happens. After a job resumes, its
+# open log files of this name are checked for new occurrences, and the job is
+# recorded as affected or clean.
+gaming_perturb_log_name: run.log
+gaming_perturb_text: step hung/failed
+gaming_check_after_minutes: 10
+
+# --- The games container (ADR-0012) -----------------------------------------
+# Only Xorg runs on this machine (as root, never on the network). Everything a
+# streaming device can reach runs in the container as gaming_uid, with every
+# capability dropped, a read-only root file system and no Docker socket.
+gaming_uid: 1500
+gaming_gid: 1500
+gaming_group: gamelib
+gaming_image: homelab/gaming:current
+gaming_build_dir: /var/lib/homelab-gaming/build
+gaming_sunshine_dir: /var/lib/homelab-gaming/sunshine
+gaming_x_dir: /run/homelab-gaming-x
+gaming_games_share: /srv/games
+# HOME in the container: emulator settings, saves and ES-DE's lists live on the
+# share, so they are backed up and survive rebuilds.
+gaming_home: /games/home
+
+# Pinned by digest or checksum (ADR-0011). To upgrade one, change both.
+gaming_base_image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+gaming_downloads:
+  - name: sunshine.deb
+    url: https://github.com/LizardByte/Sunshine/releases/download/v2026.914.233613/sunshine_2026.914.233613-1+ubuntu26.04_amd64.deb
+    sha256: b8a8ceeeb2b3f30a18a994ad268c94e0c91170f33a864c7aad31eed927ad7d47
+  # ES-DE publishes no checksum; this one was recorded at the first download (2026-12-01).
+  - name: esde.AppImage
+    url: https://packages.es-de.org/release/3.5.0/ES-DE_x64.AppImage
+    sha256: abc2999a12385f85775bd3f986fa891c76b69df3791f7c12e4c783cf3c3630f5
+  - name: pcsx2.AppImage
+    url: https://github.com/PCSX2/pcsx2/releases/download/v2.8.2/pcsx2-v2.8.2-linux-appimage-x64-Qt.AppImage
+    sha256: 0c46bb6a88aa2782b10853a7b07cf3387ba99cbef2b966372cd2315b8571abea
+  - name: melonds.zip
+    url: https://github.com/melonDS-emu/melonDS/releases/download/1.1/melonDS-1.1-appimage-x86_64.zip
+    sha256: bf377420a2e95f2cd2cdda17d5372b51c2534f858b038db9ec6d129554875124
+  - name: ppsspp.AppImage
+    url: https://github.com/hrydgard/ppsspp/releases/download/v1.20.4/PPSSPP-v1.20.4-anylinux-x86_64.AppImage
+    sha256: 661c098e6b7f7610171a57b7c533ce8bba6f2312b71e76d61e850461973eba21
+
+# Emulators from Ubuntu's own archive (signed by Ubuntu, patched on rebuild).
+gaming_apt_emulators:
+  - dolphin-emu
+  - retroarch
+  - libretro-beetle-psx
+  - libretro-snes9x
+  - libretro-nestopia
+  - libretro-gambatte
+  - libretro-mgba
+  - libretro-genesisplusgx
+
+# The emulator ES-DE uses for each console, where its own default is not
+# installed (labels as in ES-DE's es_systems.xml).
+gaming_esde_emulators:
+  ps2: PCSX2 (Standalone)
+  gc: Dolphin (Standalone)
+  wii: Dolphin (Standalone)
+  nds: melonDS (Standalone)
+  psp: PPSSPP (Standalone)
+  nes: Nestopia UE
+
+# --- The Start/Stop buttons' service (ADR-0012) -------------------------------
+# Listens on this machine only; the router role publishes it to the tailnet
+# (router_tailscale_serve). Its only power: write "on" or "off" into its own
+# request folder, which homelab-gaming reads.
+gaming_api_user: gamingctl
+gaming_api_port: 8781
+gaming_api_request_dir: /run/homelab-gaming-api
+# The Grafana page the buttons are on: only its origins may call the service.
+# It is one Grafana with two addresses: HTTPS on the tailnet (published by the
+# gateway) and plain HTTP on the monitoring host's lab address.
+gaming_api_grafana_port: 8443
+gaming_api_grafana_lab_port: 3000

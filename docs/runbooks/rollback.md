@@ -42,3 +42,15 @@ Changes of 2026-11-30 ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trust
 | Kubernetes repository removed | add it back from pkgs.k8s.io's instructions, after relaxing `auto_updates_min_signing_key` on purpose (its key is RSA-2048) and taking it off `auto_updates_retired_sources` |
 | Images pinned by digest; Prometheus's two-minute stop grace period (node1) | restore `~/skybot-monitor/docker-compose.yml.bak-20261130` or `~/stack/compose.yml.bak-20261130`, then `docker compose up -d` |
 | Per-host `HostKeyAlias` in the inventories | not to be undone: the shared `{{ inventory_hostname }}` form checks the wrong host key on delegated tasks |
+
+Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)):
+
+| Change | Undo |
+|---|---|
+| Gaming mode on the gateway (the switch, its units, Docker, the games image) | `sudo homelab-gaming off`; disable `homelab-gaming-request.path`, `homelab-gaming-tick.timer` and `homelab-gaming-control.service`; take the gateway out of the `gaming` group and the play out of `site.yml`; `sudo docker image rm homelab/gaming:current`; `sudo apt purge docker.io docker-compose-v2 docker-buildx nvidia-container-toolkit` |
+| SysRq keys off | `sudo rm /etc/sysctl.d/60-homelab-gaming.conf && sudo sysctl --system` |
+| The games share and its export | remove the `games` entry from `nfs_exports` and the `/srv/games` mounts on the gateway and node1, then deploy; the files stay in `/srv/games` |
+| RomM | `cd /srv/romm && sudo docker compose down` (`-v` also deletes its database); take node1 out of `games_library` |
+| Published ports 8445 (RomM) and 8446 (Start/Stop) | remove them from `router_tailscale_serve`, then on the gateway `sudo tailscale serve --https=8445 off` and `--https=8446 off` (the role only adds) |
+| The Gaming dashboard | delete `homelab-gaming.json` from the dashboards folder on node1 |
+| The GamingLeftJobsSuspended alert | remove the rule and its tests, then deploy the monitoring host |
