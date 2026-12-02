@@ -4,3 +4,15 @@ input_quit_gamepad_combo = "4"
 quit_press_twice = "false"
 input_autodetect_enable = "true"
 video_fullscreen = "true"
+# Lower latency (tuned 2026-12-02): run-ahead removes a frame of the console's
+# own lag; hard GPU sync and two swap images keep the driver from queueing
+# frames; a 32 ms audio buffer instead of 64.
+run_ahead_enabled = "true"
+run_ahead_frames = "1"
+run_ahead_secondary_instance = "true"
+run_ahead_hide_warnings = "true"
+video_hard_sync = "true"
+video_hard_sync_frames = "0"
+video_max_swapchain_images = "2"
+video_frame_delay_auto = "true"
+audio_latency = "32"

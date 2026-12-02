@@ -30,6 +30,10 @@ if [ ! -e "$HOME/.config/retroarch/retroarch.cfg" ]; then
 fi
 
 eval "$(dbus-launch --sh-syntax)"
+# A window manager hands the keyboard back to the games menu when a game's
+# window closes; without one, focus stayed on nothing (found 2026-12-02 after
+# quitting a game). Kiosk style: one full-screen window at a time, no title bars.
+matchbox-window-manager -use_titlebar no &
 pulseaudio --start --exit-idle-time=-1 --disallow-exit 2>/dev/null || true
 
 sunshine /config/sunshine.conf &

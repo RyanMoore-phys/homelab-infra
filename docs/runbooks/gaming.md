@@ -122,6 +122,23 @@ Then `make check LIMIT=<gateway>` and `make apply LIMIT=<gateway>`: a changed
 image file rebuilds the image (a few minutes). Gaming mode picks it up at the
 next start.
 
+## Lower latency
+
+Measured 2026-12-02 with both ends on Wi-Fi: the gateway encoded a frame in
+about 1 ms, but pings from the laptop to the gateway ranged from 4 to 176 ms.
+The lag was the two Wi-Fi links, not the gateway. A cable at both ends is the
+real fix. Until then, each of these helped and each is undone in one step:
+
+| Change | Where | Undo |
+|---|---|---|
+| Wi-Fi power saving off on the gateway's upstream link (worst spike to the home router 58 ms, then 40-50 ms) | `sudo iw dev <wan_if> set power_save off`; live only, on purpose, until the link is wired | a reboot, or `... set power_save on` |
+| RetroArch run-ahead (1 frame), hard GPU sync, two swap images, automatic frame delay, 32 ms audio buffer | `~/.config/retroarch/retroarch.cfg` in the games share's home; also in the image's seed for a fresh home | the copy saved beside it (`retroarch.cfg.bak-20261202`) |
+| V-Sync off, 10 Mbps | Moonlight's settings on the playing device | Moonlight's settings |
+| AWDL off on a Mac (AirDrop and Handoff's radio hops channels: spikes up to 95 ms to the home router) | `sudo ifconfig awdl0 down` | `sudo ifconfig awdl0 up`, or a restart |
+
+Moonlight's statistics (Ctrl+Option+Shift+S) show network latency and frames
+dropped for jitter: compare them before and after a change.
+
 ## When something goes wrong
 
 | What you see | Why, and what to do |
