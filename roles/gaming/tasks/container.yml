@@ -9,8 +9,15 @@
     gid: "{{ gaming_gid }}"
     system: true
 
+# The stream's input devices belong to a system group of their own, added to
+# the container: systemd is dropping device ownership by other groups.
+- name: Make the group for the stream's input devices
+  ansible.builtin.group:
+    name: "{{ gaming_device_group }}"
+    system: true
+
 # Sunshine makes the stream's controllers and keyboard through /dev/uinput; the
-# container's user reaches it through this group, nothing else does.
+# container's user reaches it through the device group, nothing else does.
 - name: Load uinput at boot
   ansible.builtin.copy:
     dest: /etc/modules-load.d/homelab-gaming.conf
@@ -24,7 +31,24 @@
     dest: /etc/udev/rules.d/60-homelab-gaming-uinput.rules
     content: |
       # Managed by Ansible (gaming role). /dev/uinput for the games container's user only.
-      KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="{{ gaming_group }}", MODE="0660", OPTIONS+="static_node=uinput"
+      KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="{{ gaming_device_group }}", MODE="0660", OPTIONS+="static_node=uinput"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply the uinput rule
+
+# Games read controllers directly, not through the display, so the container
+# sees /dev/input read-only. Only Sunshine's virtual controllers (made through
+# /dev/uinput for a stream) are given to the games group; every other input
+# device, the gateway's own keyboard and mouse included, stays root's (group
+# input), so a broken-into Sunshine cannot read what is typed at the gateway.
+- name: Give the games user Sunshine's virtual controllers, and nothing else
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/61-homelab-gaming-controllers.rules
+    content: |
+      # Managed by Ansible (gaming role). Sunshine's virtual game controllers belong to the
+      # games container's device group; every other input device stays root's (ADR-0012).
+      SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{name}=="Sunshine (libvirtualhid) *", GROUP="{{ gaming_device_group }}", MODE="0660"
     owner: root
     group: root
     mode: "0644"
@@ -86,6 +110,8 @@
            gaming_gpu_bus.stdout.split('.')[-1] | int) }}
     gaming_audio_gid: "{{ ansible_facts.getent_group.audio[1] }}"
     gaming_render_gid: "{{ ansible_facts.getent_group.render[1] }}"
+    # Missing only in a dry run before the group is first made.
+    gaming_device_gid: "{{ (ansible_facts.getent_group[gaming_device_group] | default(['', '']))[1] }}"
 
 # --- The image -------------------------------------------------------------
 # In check mode on a first run the build folder does not exist yet, so the

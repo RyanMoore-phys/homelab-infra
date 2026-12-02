@@ -36,8 +36,11 @@ warning that leaves in the job's log and marks the job "affected" or "clean".
 * **The games container** holds everything a streaming device can reach:
   Sunshine (the stream), ES-DE (the games menu) and the emulators. It runs as
   uid 1500 with every capability dropped, no new privileges, a read-only root
-  file system, only the GPU, `/dev/uinput` and the sound devices, and no Docker
-  socket. Its files are pinned by checksum or digest.
+  file system, only the GPU, `/dev/uinput`, the sound devices and Sunshine's own
+  virtual controllers, and no Docker socket. It sees `/dev/input` read-only, but
+  a udev rule gives only Sunshine's controllers to its group; the gateway's own
+  keyboard and mouse stay root's (2026-12-02). Its files are pinned by checksum
+  or digest.
 * **Docker on the gateway** may not touch the firewall or forwarding and makes
   no bridge (`iptables`, `ip6tables`, `ip-forward` off, `bridge: none`), so the
   container uses the host's network and ufw decides who reaches it: only the

@@ -12,7 +12,7 @@ services:
     container_name: homelab-games
     network_mode: host
     user: "{{ gaming_uid }}:{{ gaming_gid }}"
-    group_add: ["{{ gaming_audio_gid }}", "{{ gaming_render_gid }}"]
+    group_add: ["{{ gaming_audio_gid }}", "{{ gaming_render_gid }}", "{{ gaming_device_gid }}"]
     init: true
     read_only: true
     cap_drop: [ALL]
@@ -24,6 +24,12 @@ services:
       - nvidia.com/gpu=all
       - /dev/uinput
       - /dev/snd
+    # Controllers from a stream: games read them directly, so they see the input
+    # devices (read-only, with udev's device data) and may open input devices.
+    # File permissions decide which: only Sunshine's virtual controllers are the
+    # device group's (a udev rule); the gateway's keyboard and mouse stay root's.
+    device_cgroup_rules:
+      - "c 13:* rw"
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - {{ gaming_x_dir }}:{{ gaming_x_dir }}:ro
@@ -34,6 +40,8 @@ services:
       # the nightly backup. Saves and settings live in /games/home (2026-12-02).
       - {{ gaming_games_share }}/library:/games/library:ro
       - {{ gaming_request_dir }}:{{ gaming_request_dir }}
+      - /dev/input:/dev/input:ro
+      - /run/udev:/run/udev:ro
 {% if gaming_copies_gb | int > 0 %}
       # Copies of games on this machine's SSD, in a fixed-size file system
       # (gaming_copies_gb). Not mounted: Docker makes an empty folder owned by

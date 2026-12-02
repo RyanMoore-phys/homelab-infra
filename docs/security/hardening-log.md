@@ -202,3 +202,11 @@ fixed the same day:
     which hid it. zenity reads its progress text as markup and silently skips
     a line that is not valid, so the window would have shown no progress for a
     game with `<` in its name (found 2026-12-02, before any such game existed).
+24. **A container that can make input devices cannot necessarily use them.**
+    Sunshine made a virtual controller for each stream through `/dev/uinput`,
+    but games read controllers from `/dev/input`, which the container did not
+    have: keyboard and mouse worked (the display reads those on the host) and
+    no controller ever did. Giving it all of `/dev/input` would have let it read
+    the gateway's own keyboard; a udev rule gives it only Sunshine's devices.
+    And `udevadm verify` warns that systemd is dropping device ownership by
+    non-system groups: the devices now belong to a system group of their own.

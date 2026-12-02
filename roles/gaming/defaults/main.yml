@@ -59,6 +59,10 @@ gaming_check_after_minutes: 10
 gaming_uid: 1500
 gaming_gid: 1500
 gaming_group: gamelib
+# The system group that owns the stream's input devices (/dev/uinput and
+# Sunshine's virtual controllers), added to the container. A system group:
+# systemd is dropping device ownership by other groups (udevadm verify, 2026-12-02).
+gaming_device_group: gamingdev
 gaming_image: homelab/gaming:current
 gaming_build_dir: /var/lib/homelab-gaming/build
 gaming_sunshine_dir: /var/lib/homelab-gaming/sunshine
