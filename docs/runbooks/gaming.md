@@ -33,8 +33,13 @@ Controls are on screen under **How to play and how to stop**. In the menu, A
 chooses and B goes back. To leave the stream but keep the game running, hold
 Menu + View + LB + RB on a controller, or Ctrl+Option+Shift+Q (Mac) or
 Ctrl+Alt+Shift+Q (PC). From a game back to the menu: View + Menu (PS1, NES,
-SNES, Game Boy and Genesis so far); Wii and GameCube: Esc, then Yes (Dolphin's
-own Stop key, which its Hotkey Settings can also put on a controller button).
+SNES, Game Boy and Genesis so far); Wii and GameCube: Esc, which stops the game
+at once, so save first (Dolphin's own Stop key, which its Hotkey Settings can
+also put on a controller button). Dolphin asks nothing first: when it asked and
+the answer was "No", the game resumed but Dolphin wrongly believed its window
+had lost focus and ignored every control until the game was closed (measured
+2026-12-02). Its Background Input is on as well, so a lost focus can never
+freeze the controls; while a game runs, nothing else takes input.
 
 ## Add games
 

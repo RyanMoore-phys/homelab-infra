@@ -3,8 +3,9 @@
 # name: "dolphin-emu -b -e <game>" plays a Wii or GameCube game, and without a
 # game it opens Dolphin's settings. Dolphin is built from source into
 # /opt/dolphin: Ubuntu's own package is broken (none of its buttons worked and
-# games stalled at "Starting", found 2026-12-02). In a game, Esc asks to stop;
-# Yes closes Dolphin (-b) and the menu returns. The game itself is played from
+# games stalled at "Starting", found 2026-12-02). In a game, Esc stops it at once
+# and Dolphin closes (-b): the menu returns. No question first: answering "No"
+# left Dolphin ignoring all input (2026-12-02). The game itself is played from
 # its copy on the gateway's SSD (homelab-game-copy), made at its first launch.
 n=$#
 next=

@@ -157,6 +157,7 @@
     - {src: image/esde/es_settings.xml.j2, dest: esde/es_settings.xml}
     - {src: image/esde/retroarch.cfg.j2, dest: esde/retroarch.cfg}
     - {src: image/esde/dolphin-gfx.ini.j2, dest: esde/dolphin-gfx.ini}
+    - {src: image/esde/dolphin.ini.j2, dest: esde/dolphin.ini}
     - {src: image/esde/melonDS.toml.j2, dest: esde/melonDS.toml}
   loop_control:
     label: "{{ item.dest }}"

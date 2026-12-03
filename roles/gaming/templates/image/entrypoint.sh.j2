@@ -34,6 +34,13 @@ if [ ! -e "$HOME/.config/dolphin-emu/GFX.ini" ]; then
   mkdir -p "$HOME/.config/dolphin-emu"
   cp "$SEED/dolphin-gfx.ini" "$HOME/.config/dolphin-emu/GFX.ini"
 fi
+# Dolphin: Esc stops a game at once, without asking (answering "No" left it
+# ignoring every control), and it reads controls even when it believes its
+# window lost focus (2026-12-02).
+if [ ! -e "$HOME/.config/dolphin-emu/Dolphin.ini" ]; then
+  mkdir -p "$HOME/.config/dolphin-emu"
+  cp "$SEED/dolphin.ini" "$HOME/.config/dolphin-emu/Dolphin.ini"
+fi
 # melonDS saves next to the game unless told otherwise, and the games are
 # read-only here: its saves, states and cheats go in the home (2026-12-02).
 mkdir -p "$HOME/.local/share/melonDS/saves" "$HOME/.local/share/melonDS/states" "$HOME/.local/share/melonDS/cheats"
