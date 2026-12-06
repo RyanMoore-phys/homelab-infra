@@ -92,3 +92,15 @@ List silences with `silence query`, and end one with `silence expire <id>`.
    signed in to the server, and that it is subscribed to `homelab-alerts`.
    "Not authorized to read this topic" means the login has no password or no
    read access (Phone setup, step 2).
+
+## An alert opens an empty topic
+
+Connect the phone to the tailnet, open the private HTTPS server on port 8444 in its browser, and sign in with the owner's existing reader account. Select the same server and `homelab-alerts` topic in the app. Compare a message sent within the last day; the server retains 24 hours.
+
+From another tailnet client, `/v1/health` should return 200. An anonymous request to `/homelab-alerts/json?poll=1&since=all` should be refused. On the gateway, count cached alerts without printing their text:
+
+```sh
+sudo python3 -c "import sqlite3; db = sqlite3.connect('file:/var/cache/ntfy/cache.db?mode=ro', uri=True); print(db.execute('SELECT COUNT(*), MAX(time) FROM messages WHERE topic=?', ('homelab-alerts',)).fetchone())"
+```
+
+If the signed-in phone browser shows the cached alerts, compare the native app's server URL, port, topic and selected user, then refresh the topic. If both clients on the phone fail, check its tailnet connection and reader grant first. Keep credentials on the phone.

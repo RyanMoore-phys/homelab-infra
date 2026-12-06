@@ -113,7 +113,8 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | node0-2 | 6818/tcp, 60001-60100/tcp | slurmd, srun callbacks | yes | via gateway | no |
 | node0-2 | 111 | rpcbind | yes (lab trust) | via gateway | no |
 | node0 | 2049/tcp | NFS v4.2 (named clients only) | yes | via gateway | no |
-| node0 | 25565/tcp | game server (stopped: allowed, but nothing listening) | yes (lab trust) | yes | no |
+| node0 | 25565/tcp | Minecraft (online mode off, wildcard listener on 2026-12-03) | yes (gateway tested) | yes | no |
+| node0 | 25575/tcp | Minecraft RCON (plaintext, wildcard listener on 2026-12-03) | yes (gateway tested) | unverified | unverified |
 | node0 | 6817/tcp | slurmctld | yes | via gateway | no |
 | node1 | 3000, 8080/tcp | Grafana, wiki (lab address) | yes | via gateway | no |
 | node1 | 8090/tcp | RomM (lab address; its database is not published) | yes | via gateway | no |

@@ -17,3 +17,11 @@ authorized_keys_exclusive: true
 # anything unless the admin account (ansible_user) keeps this key, so a typo in
 # the inventory cannot lock the owner out.
 authorized_keys_owner_key: ""
+
+# Keys to take away from an account the list above no longer names. The role
+# rewrites only the accounts listed in authorized_keys, so deleting an
+# account's last entry leaves its key file as it was; name the key here
+# instead (2026-12-03: the RunPod key on the gateway's root). Per host:
+#   authorized_keys_retired:
+#     - {user: root, key: "ssh-ed25519 <public key> old-key"}
+authorized_keys_retired: []

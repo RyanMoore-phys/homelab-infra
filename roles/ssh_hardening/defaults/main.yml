@@ -14,3 +14,10 @@ ssh_hardening_settings:
   # with updates.
   HostKeyAlgorithms: "-rsa-sha2-*,ssh-rsa*"
   PubkeyAcceptedAlgorithms: "-rsa-sha2-*,ssh-rsa*"
+  # Only quantum-safe key exchange (2026-12-03): the classic ones are removed,
+  # leaving OpenSSH's hybrids (mlkem768x25519, sntrup761x25519), so recorded
+  # sessions cannot be decrypted later by a quantum computer. Every client was
+  # checked: OpenSSH 10.2 on the laptop, the machines and the CI runner
+  # (mlkem768), 9.7 in the monitoring collector (sntrup761). New safe
+  # exchanges still arrive with updates.
+  KexAlgorithms: "-curve25519-sha256*,ecdh-sha2-*,diffie-hellman-*"

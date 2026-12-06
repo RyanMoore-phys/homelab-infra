@@ -18,3 +18,17 @@
     exclusive: "{{ authorized_keys_exclusive }}"
     state: present
   loop: "{{ authorized_keys | map(attribute='user') | unique | list }}"
+
+# A key still listed for the same account is skipped: removing it here would
+# undo the task above on every run.
+- name: Remove retired keys from accounts the list no longer manages
+  ansible.posix.authorized_key:
+    user: "{{ item.user }}"
+    key: "{{ item.key }}"
+    state: absent
+  loop: "{{ authorized_keys_retired }}"
+  loop_control:
+    label: "{{ item.user }}"
+  when: >-
+    item.key not in (authorized_keys | selectattr('user', 'equalto', item.user)
+    | map(attribute='key') | list)

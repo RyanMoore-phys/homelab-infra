@@ -35,9 +35,11 @@ machine was surveyed on 2026-11-30, reading algorithm names only.
 ## Decision
 * **SSH offers and accepts no RSA.** `HostKeyAlgorithms` and
   `PubkeyAcceptedAlgorithms` remove `rsa-sha2-*` and `ssh-rsa*` from OpenSSH's
-  defaults (`ssh_hardening`). The old RSA host keys were also removed from
-  every `known_hosts` file: the laptop's, the runner's copy, and each
-  machine's own.
+  defaults (`ssh_hardening`). The lab's retired RSA host keys must also be removed from client trust
+  files. On 2026-12-03 the deploy runner still held four retired RSA entries
+  in its active copy. Its staged file on node1 had the verified replacement.
+  Node1 also had two RSA entries in its admin account's file. The survey
+  identified one as GitHub. The other hostname is unknown.
 * **apt refuses signing keys weaker than RSA-3072:**
   `APT::Key::Assert-Pubkey-Algo ">=rsa3072,ed25519,ed448"` (`auto_updates`).
   This is the value apt already lists as its future default.
@@ -64,6 +66,9 @@ machine was surveyed on 2026-11-30, reading algorithm names only.
 * **Allowing only post-quantum SSH key exchange.** Every measured client
   already negotiates it, and an older client would be locked out (the machine
   behind the RunPod key was not measured). Revisit when every client is known.
+  *Done 2026-12-03:* every client was found and checked (the RunPod key logs in
+  from node1; the monitoring collector's OpenSSH 9.7 has `sntrup761x25519`),
+  and sshd now refuses every classic key exchange ([hardening log](../security/hardening-log.md)).
 * **Deleting the RSA host key files.** While sshd does not offer them they do
   nothing, and the openssh package makes missing host keys again.
 * **Removing the ECDSA host key too.** An RSA break does not touch it.

@@ -53,6 +53,14 @@ node1.
    `docker cp` (2026-11-22, to avoid a new registration), not the mounts, so
    also run on node1:
    `docker cp ~/homelab-runner/private/hosts.yml homelab-runner:/home/runner/homelab/hosts.yml`.
+   The same distinction applies to `known_hosts`. Compare the active copy
+   with the staged file on node1 before and after a trust change:
+
+   ```bash
+   sha256sum ~/homelab-runner/private/known_hosts
+   docker exec homelab-runner sha256sum /home/runner/homelab/known_hosts
+   ```
+
    After the next `./start.sh` the mounts take over and the `scp` alone is
    enough.
 5. **Who it logs in as.** The owner's admin account on every machine (owner

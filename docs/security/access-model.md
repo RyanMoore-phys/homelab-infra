@@ -2,11 +2,11 @@
 
 ```mermaid
 flowchart TB
-    kr["Runner key · other repository<br/>in its runner container on node1"]
+    kr["SkyBot keys · other repository<br/>its runner and its collector, one each, on node1"]
     ko["Owner key · ed25519<br/>passphrase in macOS Keychain"]
     kc["CI runner key · this repository<br/>mounted read-only in homelab-runner"]
     kg["Gateway automation key<br/>on the gateway"]
-    gr["<b>gateway</b> · root"]
+    gr["<b>gateway</b> · admin account only"]
     adm["<b>admin</b> on all four machines<br/>sudo without password"]
 
     kr -->|"from= node1 lab address"| gr
@@ -37,7 +37,7 @@ a password; the `from=` pins are what keep a copied automation key useless.
 | Control | Setting | Why |
 |---|---|---|
 | Authentication | public key only; `PasswordAuthentication no`, `KbdInteractiveAuthentication no` | nothing to brute-force |
-| Root | `PermitRootLogin prohibit-password` | root only by key, for the other repository's runner (pinned to node1). Key files are exclusive: a key not in the inventory is removed. That is how an unused second root key without `from=`, found on 2026-11-23, was removed the same day |
+| Root | `PermitRootLogin prohibit-password`; no machine has a root key since 2026-12-03 | the last one, the "RunPod" key pinned to node1, was mounted into the public SkyBot repository's runner and is retired (`authorized_keys_retired`). Key files are exclusive: a key not in the inventory is removed. That is how an unused second root key without `from=`, found on 2026-11-23, was removed the same day |
 | Unattended sudo | admin account: password-free sudo on every machine (`sudo_nopasswd` role on the nodes) | CI deploys run as it; owner's choice over a separate account |
 | Source pinning | `from="<lab address>"` on every automation key. On node1 the CI key is also accepted from node1's own Docker networks, because the runner container reaches its own host from its bridge address; off node1 no TCP handshake can complete from those addresses | a copied key is useless anywhere else |
 | Normal path | nodes are reached through the gateway; sessions arrive from its lab address. Each node's own tailnet address is a fallback | one place to watch, without losing access if it fails |

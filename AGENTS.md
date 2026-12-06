@@ -73,7 +73,8 @@ After changing `inventory/hosts.ci.yml`, copy it to the runner
 
 * **Roles only add.** Removing something from a list does not remove it
   from the machine. To retire something, use the explicit lists
-  (`firewall_rules_absent`, `node_exporter_retire_units`) or a removal task,
+  (`firewall_rules_absent`, `node_exporter_retire_units`,
+  `authorized_keys_retired`) or a removal task,
   and say so in the rollback runbook.
 * **Check mode must not fail on a first run.** A task that needs something
   an earlier task installs is guarded with

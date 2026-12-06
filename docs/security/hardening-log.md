@@ -139,6 +139,24 @@ fixed the same day:
 | Docker, by default, manages the forwarding policy and adds its own firewall rules | on a router, that is the routing | Docker runs with no firewall management and no bridge; checked identical before and after |
 | The games menu stopped gaming when a new player pressed A twice, or quit its "no games" dialog | an accidental stop | the help entry comes first; the dialog no longer appears (trap 19) |
 
+## 2026-12-03: quantum-safe key exchange
+
+| Finding | Risk | Fix |
+|---|---|---|
+| sshd still accepted classic key exchanges (`curve25519`, `ecdh`) beside the post-quantum hybrids every measured client used | a client without the hybrids would make a session a quantum computer could decrypt later from a recording | every client found from the logins of every authorized key (30 days): OpenSSH 10.2 on the laptop, the machines and the CI runner, the "RunPod" key from node1, 9.7 in the monitoring collector (`sntrup761x25519` only); sshd now removes every classic exchange ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)) |
+| Tailscale 1.106 adds post-quantum key exchange to the tunnel, only between two devices that both run it; the gateway had 1.106.3, node1, node2, skybot and the laptop 1.104.7 | the tailnet's traffic (the game stream included) recordable for later decryption | the nodes install it at the next morning's automatic update (their first run had not yet seen the release); the owner's devices need their apps updated |
+| Backups go to the backup server in plain HTTP on the lab network | the backup login can be read on the lab network (the data is encrypted by restic) | open: TLS on rest-server |
+
+## 2026-12-03: one key per job, spare keys removed
+
+| Finding | Risk | Fix |
+|---|---|---|
+| The SkyBot monitoring collector and the SkyBot Actions runner, both on node1, logged in to the gateway as the admin account with the "RunPod" key, which the gateway trusted only for root: every login was refused (the collector every 10 s since 2026-10-20, about 168,000 times; the runner's driver release 5 times on 2026-12-03) | the job board stopped updating and releases failed, and nothing alerted | one key each, made on node1, trusted for the admin account from node1 only; both log in ([verification](../verification.md#access)) |
+| The RunPod key was mounted into the runner container of the public SkyBot repository, and the gateway trusted it for root from node1 | a workflow running on that runner could log in to the gateway as root | taken off root (`authorized_keys_retired`, new in the role: the role leaves an account it no longer lists alone) and deleted from node1; no machine has a root key now |
+| Five private keys on node1 and node2 were trusted nowhere: no `authorized_keys` held them and GitHub refused each | a spare key that someone later trusts by mistake | deleted, with the owner's approval |
+| node2's SkyBot brain mirror failed every run: the gateway never trusted its key | a failing job that hides real failures | retired by the owner: timer disabled, key deleted; restoring it needs a new key trusted from node2 |
+| The SkyBot runner registers with a GitHub token that GitHub now rejects (401); it ran only on the registration its first container held. Recreating the container for the key change lost that registration (trap 25) | the runner is offline | open: the owner registers it again, preferably with a one-time registration token rather than a stored token, which every job on the runner could read |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
@@ -210,3 +228,10 @@ fixed the same day:
     the gateway's own keyboard; a udev rule gives it only Sunshine's devices.
     And `udevadm verify` warns that systemd is dropping device ownership by
     non-system groups: the devices now belong to a system group of their own.
+25. **A runner that registers inside its own container loses the
+    registration when the container is recreated.** The SkyBot runner keeps
+    its registration in a file in the container, not in a volume, so
+    `docker compose up -d` after an `.env` change had to register it again,
+    and the token it registers with had stopped working (when is not known)
+    without anyone noticing. Before recreating a runner, check where its registration
+    lives and that its token still works.
