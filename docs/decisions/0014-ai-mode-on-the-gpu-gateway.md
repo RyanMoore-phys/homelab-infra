@@ -173,9 +173,11 @@ gateway cannot run anything itself.
   * the temp drive in `/etc/fstab` (`nofail`).
 * The conversation log holds everything said to the model. It is not backed up
   (the disk is not in the backups), and it is the owner's to keep or delete.
-* Speed is unmeasured. The estimate is 8 to 20 tokens a second. The first `on`
-  with a new model checks its files for a few minutes; loading from the spinning
-  disk takes a minute or two.
+* Speed, measured 2026-12-14 with one research job paused (it keeps 4.4 GB):
+  Qwen4 wrote 1.4 to 6.6 tokens a second and read prompts at 4 to 16, far below
+  the 8 to 20 estimated. The model's experts that live in RAM did not all fit
+  beside the paused job and were read again from the spinning disk. The first
+  `on` with a new model checks its files (2 min 50 s); loading took 2.5 minutes.
 * No Start/Stop buttons on Grafana yet; `ai <model>` and `ai off` start and stop
   it from any device.
 * SkyBot's rule against outside-model weights in its brain (its ADR-016) is

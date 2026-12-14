@@ -265,3 +265,18 @@ touched. AI mode itself was not turned on: no model has been loaded yet.
 
 Still open: a real model answering, its speed and memory, and the conversation log from a real session.
 
+### AI mode, the first real run (2026-12-14)
+
+`ai qwen4-35b-a3b --pause` from the owner's Mac, with two research jobs on the gateway (owner's yes to pause them).
+
+| Control | Test | Result |
+|---|---|---|
+| Model files checked before anything is paused | the first start | both files matched their published SHA-256 (2 min 50 s); the jobs ran on meanwhile |
+| A start that takes minutes | ai 0.1.0 | gave up after 90 s and released, and the queued release ended AI mode right after it started; one research job was requeued for nothing, another paused 7 s. Fixed in ai 0.1.1 (waits while the files are checked), tested with a 130 s check |
+| Pause with too little memory | `--pause` with two jobs, Qwen4 needing about 10 GB | both paused; the newest requeued for memory; the other stayed paused |
+| Load | the server's start to serving | 2.5 minutes; 6.7 of 8 GB GPU memory in use, with the paused job's 1.1 GB |
+| Answers and tools | a question that needs a file in the folder | the model read `README.md` by itself (inside the folder: no approval asked) and answered correctly |
+| Speed | the server's own timings, one job paused | 1.4 to 6.6 tokens a second written, 4 to 16 read; 45 to 150 s for an answer with one file read |
+| `--effort off` | a question with thinking off | refused by the model's chat template ("conflicting thinking settings"): the gateway must also switch thinking off by its own name; not yet fixed |
+| The terminal closes | a hangup sent to the open `ai` session | released; AI mode ended at once; the paused job resumed (50 min in, running on); the gateway was undrained and the queue moved on |
+| The log | the month's file on the models' disk | every turn: the device (the Mac's tailnet name), user, model, question, answer, tool calls with `auto` approvals, tokens, seconds, the two errors; starts and each release |

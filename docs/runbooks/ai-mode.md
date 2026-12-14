@@ -12,8 +12,16 @@ Needs Python 3.9 or later and SSH to the gateway (as for any other lab work):
 pipx install "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirectory=client"
 ```
 
-* Without pipx: `python3 -m pip install --user "git+https://…#subdirectory=client"`.
-  On macOS, `brew install pipx` first.
+* Without pipx, in a small virtual environment of its own (what pipx does; on
+  macOS the system Python's pip is too old for a plain `pip install --user`):
+
+  ```bash
+  python3 -m venv ~/.local/share/homelab-ai/venv
+  ~/.local/share/homelab-ai/venv/bin/python -m pip install -U pip "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirectory=client"
+  ln -sf ~/.local/share/homelab-ai/venv/bin/ai ~/.local/bin/ai     # a folder on your PATH
+  ```
+
+  Upgrade: the same `pip install -U` line.
 * Upgrade with `pipx upgrade homelab-ai`.
 * The gateway itself has `ai` already; the role installs the same file.
 * If the gateway's SSH name is not `main`, or your SSH settings give no login
