@@ -221,9 +221,14 @@ class Gateway:
         effort = req.get("effort") if req.get("effort") in EFFORTS else "low"
         model = state.get("model", "")
         # Only these fields reach the model server: nothing else can be set through here.
+        # Thinking off must be said twice: Qwen4's template refuses reasoning_effort
+        # "off" while enable_thinking is on (found 2026-12-14).
+        kwargs = {"reasoning_effort": effort}
+        if effort == "off":
+            kwargs["enable_thinking"] = False
         body = {"model": model, "messages": messages, "stream": True,
                 "stream_options": {"include_usage": True},
-                "chat_template_kwargs": {"reasoning_effort": effort}}
+                "chat_template_kwargs": kwargs}
         if isinstance(req.get("tools"), list) and req["tools"]:
             body["tools"] = req["tools"]
         meta = req.get("meta") if isinstance(req.get("meta"), dict) else {}
