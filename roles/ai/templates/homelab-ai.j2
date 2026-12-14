@@ -82,7 +82,7 @@ print(" ".join(k for k, v in s.items() if v.get("status") == "running"))' "$CAMP
 
 blocked_jobs() {
   local id name p
-  squeue -h -w "$NODE" -o '%A %j' 2>/dev/null | while read -r id name; do
+  squeue -h -w "$NODE" -o '%i %j' 2>/dev/null | while read -r id name; do
     for p in "${BLOCK_PATTERNS[@]}"; do
       # shellcheck disable=SC2254  # the pattern is meant to match
       case "$name" in $p) echo "$id ($name)" ;; esac
@@ -91,7 +91,11 @@ blocked_jobs() {
 }
 
 # Jobs using this machine now (paused ones are not: they hold memory, not CPU or GPU time).
-running_here() { squeue -h -w "$NODE" -t RUNNING,CONFIGURING,COMPLETING -o '%A|%j|%S' 2>/dev/null; }
+# Named as Slurm shows them (%i): an array task as 674_14. Its plain number can be the
+# whole array's (the last task of an array carries the array's own number), and then
+# pausing "674" means every task of it, waiting ones included (2026-12-14).
+running_here() { squeue -h -w "$NODE" -t RUNNING,CONFIGURING,COMPLETING -o '%i|%j|%S' 2>/dev/null; }
+job_state() { squeue -h -j "$1" -o '%T' 2>/dev/null | head -n 1; }
 
 refuse() {
   echo "$1" > "$STATE/refused"
@@ -156,7 +160,11 @@ pause_here() {
   while IFS='|' read -r id jname start; do
     [ -n "$id" ] || continue
     st=$(date -d "$start" +%s 2>/dev/null || echo 0)
-    if scontrol suspend "$id"; then
+    scontrol suspend "$id" 2>/dev/null
+    # The job's state decides, not the exit code: Slurm has reported an error and
+    # still paused the task (2026-12-14). A paused job must be recorded, or it
+    # would never be resumed.
+    if [ "$(job_state "$id")" = SUSPENDED ]; then
       printf '%s\t%s\tpaused\t%s\n' "$id" "$jname" "$st" >> "$PAUSED"; say "paused job $id ($jname)"
     else
       say "could not pause job $id ($jname); waiting for it instead"
@@ -177,10 +185,11 @@ resume_paused() {
   [ -s "$PAUSED" ] || return 0
   local id jstate
   while read -r id; do
-    jstate=$(squeue -h -j "$id" -o '%T' 2>/dev/null)
+    jstate=$(job_state "$id")
     case "$jstate" in
       SUSPENDED)
-        if scontrol resume "$id"; then set_paused "$id" resumed; say "resumed job $id"
+        scontrol resume "$id" 2>/dev/null
+        if [ "$(job_state "$id")" != SUSPENDED ]; then set_paused "$id" resumed; say "resumed job $id"
         else log "could not resume job $id; will retry"; fi ;;
       "") set_paused "$id" gone; log "job $id is gone; nothing to resume" ;;
       *) set_paused "$id" resumed; log "job $id is $jstate; not paused any more" ;;
