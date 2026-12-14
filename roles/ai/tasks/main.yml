@@ -180,6 +180,7 @@
       AI_MODEL="{{ ai_models_dir }}/{{ item.file }}"
       AI_ARGS="{{ item.args | default('') | trim }}"
       AI_FILES="{% for f in ai_model_files %}{{ f.file }}:{{ f.sha256 }}{{ ' ' if not loop.last }}{% endfor %}"
+      AI_MEMORY_MB="{{ item.memory_mb | default(ai_memory_needed_mb) }}"
     owner: root
     group: root
     mode: "0644"
@@ -196,7 +197,9 @@
       SOCKET={{ ai_gateway_socket }}
       STATE_FILE={{ ai_public_state_dir }}/state.json
       DEVICES_FILE={{ ai_public_state_dir }}/devices.json
-      REQUEST_FILE={{ ai_request_dir }}/request
+      REQUEST_DIR={{ ai_request_dir }}
+      HOLDS_DIR={{ ai_request_dir }}/holds
+      HOLD_GRACE_S={{ ai_hold_grace_seconds }}
       MODEL_SOCKET={{ ai_model_socket }}
       LOG_DIR={{ ai_conversation_log_dir }}
       CLIENT_GROUP={{ ai_client_group }}
@@ -301,7 +304,7 @@
         Description=Watch for AI mode requests from the gateway
 
         [Path]
-        PathExists={{ ai_request_dir }}/request
+        PathExistsGlob={{ ai_request_dir }}/request.*
 
         [Install]
         WantedBy=multi-user.target

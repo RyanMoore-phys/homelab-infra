@@ -68,10 +68,20 @@ That lowers the chance of being misled; the approvals are what limit the harm.
   (`sw_*`) runs, and each mode refuses while the other is on (one shared lock);
 * it checks the model's files against their publishers' SHA-256 before anything
   is paused;
-* it drains the gateway and waits for the running jobs (`--now` requeues them);
-  jobs are never suspended, because a suspended job keeps the memory the model
-  needs;
-* it stops after 30 minutes without a request, or when the server stops, and
+* it drains the gateway, then, as the person chooses when research jobs run there:
+  * **pause** them (suspend; owner 2026-12-14): they resume when AI mode ends. A
+    paused job keeps its memory, so while the model's need (`memory_mb`) is not
+    free, the most recently started paused job is requeued, as gaming mode does;
+    with Qwen4 and two research runs of 4.4 GB each, that is one of them;
+  * **wait** for them to end;
+  * **requeue** them (each starts again from its beginning later);
+* **it lasts while a terminal session holds it** (owner 2026-12-14): every open
+  `ai` session renews a hold about every minute; when the last one ends (`/exit`,
+  Ctrl-D, Ctrl-C while waiting, a closed terminal) AI mode ends at once, and with
+  no hold renewed for 150 seconds (a laptop closed, a dropped connection) at the
+  next minute. `ai <model> --keep` starts it without a hold;
+* it also stops after 2 hours without a request while held (30 minutes when not),
+  when the server stops, and with `ai off`; then it resumes the paused jobs and
   undrains.
 
 The gateway asks it through a request file, as gaming mode's buttons do: the
@@ -114,6 +124,12 @@ gateway cannot run anything itself.
 ## Rationale
 * **Lend, not share**, as for gaming: one GPU and 15 GiB cannot hold a 35B model
   and a research run at once.
+* **Pause, wait or requeue, the person's choice each time.** Pausing loses no
+  progress but keeps the paused jobs' memory, so a large model may still force a
+  requeue; the prompt says so before anyone chooses. A resumed training run can
+  have one episode cut short (its step timeout fires on waking), as with gaming.
+* **Held by terminal sessions:** research gets the machine back as soon as nobody
+  is using the AI, without anyone remembering `ai off`.
 * **The tools run where the person is**, as in an agent like Claude Code: on the
   person's own machine and files, with their own access. The gateway, on the
   router, runs nothing.
@@ -138,7 +154,12 @@ gateway cannot run anything itself.
 * **Ollama:** installed by hand on the gateway earlier (0.40.13, outside Ansible),
   too old for Qwen4, and it hides the GPU/RAM split and the separate n-gram table.
   It is left installed and stopped, untouched.
-* **Suspending jobs, as gaming does:** the model would not fit.
+* **Always suspending, as gaming does:** with this model the paused jobs' memory
+  leaves too little; the person chooses instead, and the memory rule requeues
+  what must go.
+* **Pausing the research campaign:** a campaign stage runs outside Slurm, the
+  campaign cancels jobs it finds suspended, and its stages must never be stopped
+  (the training project's rule); AI mode refuses while one runs, as gaming does.
 
 ## Consequences
 * While AI mode is on, research does not run on the gateway, and waiting can

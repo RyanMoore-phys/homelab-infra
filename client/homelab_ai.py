@@ -2,14 +2,20 @@
 """ai: use the homelab's local AI from a terminal (ADR-0014).
 
   ai list                 the models on the gateway, and what AI mode is doing
-  ai <model> [--now]      start AI mode with that model (if needed), then talk to it
-                          in this folder; --now requeues research jobs instead of
-                          waiting for them
+  ai <model>              start AI mode with that model (if needed), then talk to it
+                          in this folder. If research jobs run on the gateway, it
+                          asks: pause them, wait for them, or requeue them
+                          (--pause, --wait, --now answer that in advance)
   ai                      talk to the model that is running
   ai -p "question"        one answer, then exit (piped text goes with it)
-  ai status | ai off      AI mode's state; turn it off
+  ai status | ai off      AI mode's state; turn it off for everyone
   options: --effort off|low|high|xhigh (how much it thinks first; default low),
-           --think (show its thinking), --host NAME (default: main), --version
+           --think (show its thinking), --keep (AI mode stays on after you exit),
+           --host [LOGIN@]NAME (default: main), --version
+
+AI mode lasts while a terminal session uses it: when you leave (/exit, Ctrl-D,
+closing the terminal) and no other session holds it, it ends, and research jobs
+it paused resume. With --keep it stays until `ai off` or 30 idle minutes.
 
 In a conversation the AI can list, read and search files in the folder you
 started it in. Anything else (running a command, changing a file, fetching a
@@ -37,7 +43,9 @@ import shlex
 import shutil
 import socket
 import subprocess
+import signal
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -150,6 +158,44 @@ class Gateway:
 
 # --- AI mode: list, start, stop -----------------------------------------------
 
+class Holder:
+    """This terminal session's hold on AI mode, renewed every minute until released."""
+
+    def __init__(self, gw, session):
+        self.gw, self.session = gw, session
+        self.active, self.stopped = False, threading.Event()
+        self.saw_on = False  # AI mode was on (waiting, loading or serving) for this session
+
+    def ping(self):
+        try:
+            self.gw.one({"op": "hold", "session": self.session})
+        except Fail:
+            pass  # the next ping tries again; the switch allows a few minutes
+
+    def start(self):
+        if self.active:
+            return
+        self.active = True
+        self.ping()
+        threading.Thread(target=self.renew, daemon=True).start()
+
+    def renew(self):
+        while not self.stopped.wait(60):
+            self.ping()
+
+    def release(self):
+        """Let go; AI mode ends if no other session holds it. Returns how many still do."""
+        if not self.active:
+            return None
+        self.active = False
+        self.stopped.set()
+        try:
+            return self.gw.one({"op": "release", "session": self.session}).get("others", 0)
+        except Fail as err:
+            print(f"ai: could not release AI mode ({err}); it ends by itself in a few minutes", file=sys.stderr)
+            return None
+
+
 def describe(st):
     phase = st.get("phase", "off")
     model = st.get("model") or ""
@@ -186,6 +232,10 @@ def cmd_status(gw):
         print(f"on since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))}")
     if st.get("phase") == "serving" and st.get("idle_minutes") is not None:
         print(f"no request for {st['idle_minutes']} min; it stops after {st.get('idle_limit_minutes')}")
+    if st.get("held"):
+        print(f"held by {st.get('sessions', 0)} terminal session(s); it ends when the last one does")
+    for j in st.get("paused", []):
+        print(f"research job {j.get('id')} ({j.get('name')}): {j.get('action')} by AI mode")
     if st.get("refused"):
         print(f"last refusal: {st['refused']}")
     return 0
@@ -204,12 +254,14 @@ def ask_tty(prompt):
         return ""
 
 
-def wait_for(gw, asked_at, want):
+def wait_for(gw, asked_at, want, keep=True, holder=None):
     """Follow AI mode until it reaches `want` (serving or off)."""
     last = None
     try:
         while True:
             st = gw.status()
+            if holder and st.get("phase", "off") != "off":
+                holder.saw_on = True
             if want == "serving" and st.get("refused_at", 0) >= asked_at - 1 and st.get("phase") == "off":
                 raise Fail(f"AI mode refused: {st.get('refused')}")
             text = describe(st)
@@ -222,13 +274,34 @@ def wait_for(gw, asked_at, want):
                 raise Fail("AI mode did not start; `ai status` says why")
             time.sleep(3)
     except KeyboardInterrupt:
-        if want == "serving":
+        if want == "serving" and keep:
             print("\nStopped watching; AI mode carries on. `ai status` follows it, `ai off` cancels it.",
                   file=sys.stderr)
+        elif want == "serving":
+            print("\nCancelled.", file=sys.stderr)
         raise SystemExit(130) from None
 
 
-def cmd_start(gw, model, now):
+def choose_how(st, model):
+    """Ask what to do with the research jobs running on the gateway."""
+    jobs = st.get("jobs", [])
+    listed = ", ".join(f"{j.get('id')} {j.get('name')}" for j in jobs)
+    print(f"{len(jobs)} research job(s) are running on the gateway: {listed}")
+    need = next((m.get("memory_mb", 0) for m in st.get("models", []) if m.get("name") == model), 0)
+    free = st.get("memory_available_mb", 0)
+    if need and free < need:
+        print(style(f"Paused jobs keep their memory: about {free} MB would be free and {model} needs about "
+                    f"{need} MB, so the newest paused job would be requeued (it restarts from the beginning "
+                    "later).", DIM))
+    choice = ask_tty("[p]ause them until you exit, [w]ait for them to end, [r]equeue them now "
+                     "(they restart from the beginning), or [c]ancel? ").strip().lower()
+    for letter, how in (("p", "pause"), ("w", "wait"), ("r", "now")):
+        if choice.startswith(letter):
+            return how
+    raise Fail("not started")
+
+
+def cmd_start(gw, model, how, holder):
     st = gw.status()
     names = [m.get("name") for m in st.get("models", [])]
     if model not in names:
@@ -236,24 +309,28 @@ def cmd_start(gw, model, now):
     phase = st.get("phase", "off")
     if phase != "off" and st.get("model") != model:
         raise Fail(f"AI mode is on with {st.get('model')}; `ai off` first")
-    if phase == "serving":
-        return st
     if phase == "off":
-        jobs = st.get("jobs", [])
-        if jobs and not now:
-            listed = ", ".join(f"{j.get('id')} {j.get('name')}" for j in jobs)
-            print(f"{len(jobs)} research job(s) are running on the gateway: {listed}")
-            choice = ask_tty("[w]ait for them to end, [r]equeue them now (they restart from the beginning), "
-                             "or [c]ancel? ").strip().lower()
-            if choice.startswith("r"):
-                now = True
-            elif not choice.startswith("w"):
-                raise Fail("not started")
-        answer = gw.one({"op": "start", "model": model, "now": bool(now)})
+        if st.get("jobs") and how is None:
+            how = choose_how(st, model)
+        request = {"op": "start", "model": model, "how": how or "wait"}
+        if holder:
+            request.update(hold=True, session=holder.session)
+        answer = gw.one(request)
+        if holder:
+            holder.start()
         asked = answer.get("asked_at", time.time())
     else:
+        if holder:
+            holder.start()
+            holder.saw_on = True  # joining AI mode that is already on
+        if phase == "serving":
+            return st
         asked = time.time()
-    return wait_for(gw, asked, "serving")
+    st = wait_for(gw, asked, "serving", keep=holder is None, holder=holder)
+    for j in st.get("paused", []):
+        print(style(f"research job {j.get('id')} ({j.get('name')}): {j.get('action')}", DIM, sys.stderr),
+              file=sys.stderr)
+    return st
 
 
 def cmd_off(gw):
@@ -397,11 +474,11 @@ class SafeRedirects(urllib.request.HTTPRedirectHandler):
 
 
 class Agent:
-    def __init__(self, gw, model, root, effort, think, interactive):
+    def __init__(self, gw, model, root, effort, think, interactive, session):
         self.gw, self.model, self.effort, self.think = gw, model, effort, think
         self.ws = Workspace(root)
         self.interactive = interactive
-        self.session = uuid.uuid4().hex[:12]
+        self.session = session
         self.turn = 0
         self.approvals = []
         self.messages = [{"role": "system", "content": self.system_prompt()}]
@@ -618,6 +695,7 @@ class Agent:
             elif kind == "done":
                 if started:
                     sys.stdout.write("\n")
+                    sys.stdout.flush()
                 elif thinking_shown and not self.think and tty(sys.stderr):
                     sys.stderr.write("\r\033[K")
                 return "".join(text), answer.get("tool_calls", [])
@@ -686,7 +764,7 @@ class Agent:
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     conf = read_settings()
-    effort, think, now, prompt, host, words = conf["AI_EFFORT"], False, False, None, conf["AI_HOST"], []
+    effort, think, how, keep, prompt, host, words = conf["AI_EFFORT"], False, None, False, None, conf["AI_HOST"], []
     it = iter(argv)
     for arg in it:
         if arg in ("-h", "--help", "help"):
@@ -697,8 +775,10 @@ def main(argv=None):
             return 0
         if arg == "--think":
             think = True
-        elif arg == "--now":
-            now = True
+        elif arg in ("--now", "--pause", "--wait"):
+            how = arg[2:]
+        elif arg == "--keep":
+            keep = True
         elif arg == "--effort":
             effort = next(it, "")
         elif arg == "--host":
@@ -714,34 +794,54 @@ def main(argv=None):
         print(f"ai: --effort takes one of {', '.join(EFFORTS)}", file=sys.stderr)
         return 2
     gw = Gateway(host)
+    if words in (["list"], ["status"], ["off"]):
+        try:
+            return {"list": cmd_list, "status": cmd_status, "off": cmd_off}[words[0]](gw)
+        except Fail as err:
+            print(f"ai: {err}", file=sys.stderr)
+            return 1
+    session = uuid.uuid4().hex[:12]
+    holder = None if keep else Holder(gw, session)
+
+    def leave(signum, _frame):
+        raise SystemExit(128 + signum)  # the hold is released on the way out
+
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, leave)
     try:
-        if words == ["list"]:
-            return cmd_list(gw)
-        if words == ["status"]:
-            return cmd_status(gw)
-        if words == ["off"]:
-            return cmd_off(gw)
         if len(words) > 1:
             raise Fail("one model name at most. To ask a question: ai -p \"...\"")
         if words:
-            st = cmd_start(gw, words[0], now)
+            st = cmd_start(gw, words[0], how, holder)
         else:
             st = gw.status()
             if st.get("phase") != "serving":
                 cmd_list(gw)
                 raise Fail("no model is running. Start one with: ai <model>")
+            if holder:
+                holder.start()
+                holder.saw_on = True
         model = st.get("model", "")
         if prompt is not None:
             piped = "" if tty(sys.stdin) else sys.stdin.read()
             question = f"{prompt}\n\n{piped}" if piped else prompt
-            Agent(gw, model, os.getcwd(), effort, think, interactive=False).answer(question)
+            Agent(gw, model, os.getcwd(), effort, think, False, session).answer(question)
             return 0
         if not tty(sys.stdin):
             raise Fail("a conversation needs a terminal; for piped text use ai -p \"...\"")
-        return Agent(gw, model, os.getcwd(), effort, think, interactive=True).loop()
+        return Agent(gw, model, os.getcwd(), effort, think, True, session).loop()
     except Fail as err:
         print(f"ai: {err}", file=sys.stderr)
         return 1
+    finally:
+        if holder:
+            others = holder.release()
+            if others == 0 and holder.saw_on:
+                print(style("AI mode is ending (no other session holds it); research jobs it paused resume.",
+                            DIM, sys.stderr), file=sys.stderr)
+            elif others and holder.saw_on:
+                print(style(f"AI mode stays on: {others} other session(s) hold it.", DIM, sys.stderr),
+                      file=sys.stderr)
 
 
 if __name__ == "__main__":

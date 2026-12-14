@@ -1,23 +1,26 @@
 #!/bin/bash
 # Managed by Ansible (ai role). ADR-0014.
 # AI mode: lend this machine's GPU and memory to a local language model, and give
-# them back to Slurm when it ends. The model server listens on this machine only
-# and is denied every network address but this machine's own.
+# them back to Slurm when it ends. The model server has no network; the gateway
+# is the only way to it.
 #
-#   homelab-ai on [--now] [model]  drain this machine in Slurm; once its jobs have
-#                                  ended, start the model server. With --now the
-#                                  running jobs are requeued instead of waited for
-#   homelab-ai off [why]           stop the server, give the machine back to Slurm
-#   homelab-ai tick                every minute: start once the jobs have ended,
-#                                  stop when idle or when the server stopped,
-#                                  publish the state, metrics and device names
-#   homelab-ai request             act on the gateway's request file ("on [--now]
-#                                  <model>" or "off"), written for `ai` on any device
-#   homelab-ai status              print the state
-#   homelab-ai models              list the models and whether they are checked
+#   homelab-ai on [--pause|--now] [--held] [model]
+#                         drain this machine in Slurm, then start the model server:
+#                         by default once the running jobs have ended; --pause
+#                         freezes them now and resumes them when AI mode ends;
+#                         --now requeues them. --held: AI mode lasts only while a
+#                         terminal session (`ai`) holds it
+#   homelab-ai off [why]  stop the server, resume paused jobs, give the machine back
+#   homelab-ai tick       every minute: start once the jobs have ended, stop when no
+#                         session holds it, when idle or when the server stopped;
+#                         publish the state, metrics and device names
+#   homelab-ai request    act on the gateway's requests ("on ...", "off", "release")
+#   homelab-ai status     print the state
+#   homelab-ai models     list the models and whether they are checked
 #
-# Research jobs are never suspended here: a suspended job keeps its memory, and
-# the model needs it. Every job requeued is logged.
+# A paused job keeps its memory. If the model then does not fit, the most recently
+# started paused job is requeued (it starts again from the beginning later), as
+# gaming mode does. Every job paused, resumed or requeued is logged.
 set -u
 
 NODE="{{ ai_slurm_node }}"
@@ -29,13 +32,17 @@ MODEL_CONF=/etc/homelab-ai/models
 DEFAULT_MODEL="{{ ai_default_model }}"
 # The server listens on this socket only; it has no network at all.
 MODEL_SOCKET="{{ ai_model_socket }}"
-# What the gateway reads (it may not run anything itself) and where it asks.
+# What the gateway reads (it may not run anything itself), where it asks, and
+# where each open terminal session renews its hold.
 PUBLIC="{{ ai_public_state_dir }}"
-REQUEST="{{ ai_request_dir }}/request"
+REQUESTS="{{ ai_request_dir }}"
+HOLDS="{{ ai_request_dir }}/holds"
 UNIT_PREFIX=homelab-ai-server@
-# The two overrides exist for tests only.
+# The overrides exist for tests only.
 NEED_MB=${HOMELAB_AI_NEED_MB:-{{ ai_memory_needed_mb }}}
 IDLE_S=${HOMELAB_AI_IDLE_S:-$(( {{ ai_idle_minutes }} * 60 ))}
+IDLE_HELD_S=${HOMELAB_AI_IDLE_HELD_S:-$(( {{ ai_idle_minutes_held }} * 60 ))}
+HOLD_GRACE_S=${HOMELAB_AI_HOLD_GRACE_S:-{{ ai_hold_grace_seconds }}}
 BLOCK_PATTERNS=({% for p in ai_block_job_patterns %}'{{ p }}' {% endfor %})
 CAMPAIGN_SERVICE="{{ ai_campaign_service }}"
 CAMPAIGN_STATE="{{ ai_campaign_state_file }}"
@@ -43,6 +50,8 @@ GAMING_ACTIVE="{{ ai_gaming_active_file }}"
 # Held by gaming mode and AI mode while either turns itself on: only one can.
 GPU_LOCK=/run/lock/homelab-gpu-mode.lock
 DRAIN_REASON="AI mode"
+# The jobs paused in the current session, tab-separated: id name action start_s
+PAUSED="$STATE/paused.tsv"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 say() { echo "$*"; log "$*"; }
@@ -52,9 +61,12 @@ phase() { cat "$STATE/phase" 2>/dev/null || echo off; }
 model() { cat "$STATE/model" 2>/dev/null; }
 unit() { echo "${UNIT_PREFIX}$1.service"; }
 bump() { echo $(( $(cat "$STATE/$1" 2>/dev/null || echo 0) + 1 )) > "$STATE/$1"; }
+held() { [ -e "$STATE/held" ]; }
+idle_limit() { if held; then echo "$IDLE_HELD_S"; else echo "$IDLE_S"; fi; }
 
 # A value from a model's settings file (KEY="value" lines), read, never run.
 conf() { sed -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" "$MODEL_CONF/$1.env" 2>/dev/null; }
+need_mb() { local n; n=$(conf "$1" AI_MEMORY_MB); echo "${n:-$NEED_MB}"; }
 
 campaign_busy() {
   [ -n "$CAMPAIGN_SERVICE" ] || return 1
@@ -78,8 +90,8 @@ blocked_jobs() {
   done
 }
 
-# Jobs that hold this machine: running, starting, ending, or suspended.
-jobs_here() { squeue -h -w "$NODE" -t RUNNING,CONFIGURING,COMPLETING,SUSPENDED -o '%A|%j' 2>/dev/null; }
+# Jobs using this machine now (paused ones are not: they hold memory, not CPU or GPU time).
+running_here() { squeue -h -w "$NODE" -t RUNNING,CONFIGURING,COMPLETING -o '%A|%j|%S' 2>/dev/null; }
 
 refuse() {
   echo "$1" > "$STATE/refused"
@@ -111,19 +123,75 @@ undrain() {
   else log "could not undrain $NODE; will retry"; fi
 }
 
-# Requeue every job on this machine. A requeued job waits in the queue until AI
-# mode ends (this machine is drained), then starts again from its beginning.
+# Requeue a job. A job requeued while paused comes back on hold, so it is released
+# at once; with this machine drained it waits until AI mode ends.
+requeue_job() {
+  if scontrol requeue "$1"; then
+    scontrol release "$1" 2>/dev/null || true
+    bump requeued_total; return 0
+  fi
+  return 1
+}
+
+# Requeue every job running here (--now).
 requeue_here() {
   local id name
-  while IFS='|' read -r id name; do
+  while IFS='|' read -r id name _; do
     [ -n "$id" ] || continue
-    if scontrol requeue "$id"; then
-      scontrol release "$id" 2>/dev/null || true
-      bump requeued; bump requeued_total; say "requeued job $id ($name)"
+    if requeue_job "$id"; then say "requeued job $id ($name)"
+    else say "could not requeue job $id ($name); waiting for it instead"; fi
+  done < <(running_here)
+}
+
+set_paused() {
+  local tmp; tmp=$(mktemp "$STATE/.paused.XXXXXX")
+  awk -F'\t' -v OFS='\t' -v id="$1" -v v="$2" '$1 == id {$3 = v} {print}' "$PAUSED" > "$tmp"
+  mv "$tmp" "$PAUSED"
+}
+
+# Pause every job running here (--pause). Then, while the model would not fit,
+# requeue the most recently started paused job.
+pause_here() {
+  local name="$1" id jname start st candidates need
+  while IFS='|' read -r id jname start; do
+    [ -n "$id" ] || continue
+    st=$(date -d "$start" +%s 2>/dev/null || echo 0)
+    if scontrol suspend "$id"; then
+      printf '%s\t%s\tpaused\t%s\n' "$id" "$jname" "$st" >> "$PAUSED"; say "paused job $id ($jname)"
     else
-      say "could not requeue job $id ($name); waiting for it instead"
+      say "could not pause job $id ($jname); waiting for it instead"
     fi
-  done < <(jobs_here)
+  done < <(running_here)
+  need=$(need_mb "$name")
+  sleep 2
+  candidates=$(awk -F'\t' '$3 == "paused" {print $4, $1}' "$PAUSED" 2>/dev/null | sort -rn | cut -d' ' -f2)
+  for id in $candidates; do
+    [ "$(avail_mb)" -ge "$need" ] && break
+    say "memory short for $name: $(avail_mb) MB free, about $need MB needed; requeuing the newest paused job"
+    if requeue_job "$id"; then set_paused "$id" requeued; say "requeued job $id (it starts again later)"; sleep 5; fi
+  done
+}
+
+# Resume the jobs this session paused (also retried every minute until done).
+resume_paused() {
+  [ -s "$PAUSED" ] || return 0
+  local id jstate
+  while read -r id; do
+    jstate=$(squeue -h -j "$id" -o '%T' 2>/dev/null)
+    case "$jstate" in
+      SUSPENDED)
+        if scontrol resume "$id"; then set_paused "$id" resumed; say "resumed job $id"
+        else log "could not resume job $id; will retry"; fi ;;
+      "") set_paused "$id" gone; log "job $id is gone; nothing to resume" ;;
+      *) set_paused "$id" resumed; log "job $id is $jstate; not paused any more" ;;
+    esac
+  done < <(awk -F'\t' '$3 == "paused" {print $1}' "$PAUSED")
+}
+
+# Open terminal sessions renew a file each in $HOLDS about every minute.
+fresh_holds() {
+  [ -d "$HOLDS" ] || { echo 0; return; }
+  find "$HOLDS" -maxdepth 1 -type f -newermt "-${HOLD_GRACE_S} seconds" 2>/dev/null | wc -l
 }
 
 # Check each of a model's files against its publisher's SHA-256: once, and
@@ -142,23 +210,23 @@ verify_model() {
     echo "$name" > "$STATE/checking"; write_state
     actual=$(nice -n 10 ionice -c3 sha256sum "$path" | cut -d' ' -f1)
     rm -f "$STATE/checking"
-    if [ "$actual" != "$sum" ]; then say "$rel does NOT match its published SHA-256"; return 1; fi
+    if [ "$actual" != "$sum" ]; then say "$rel does NOT match its published SHA-256"; write_state; return 1; fi
     echo "$stamp" > "$marker"
     log "$rel matches its published SHA-256"
   done
 }
 
-# Start the server once nothing else holds this machine.
+# Start the server once no job is running here (paused ones do not count).
 start_if_ready() {
   [ -e "$STATE/active" ] && [ "$(phase)" = waiting ] || return 0
-  local waiting name
-  waiting=$(jobs_here | wc -l)
-  [ "$waiting" -eq 0 ] || return 0
+  local name need
+  [ "$(running_here | wc -l)" -eq 0 ] || return 0
   name=$(model)
   if ! verify_model "$name"; then do_off "the model files did not check out"; return 1; fi
   # The GPU's memory-sharing device appears on first use; make sure it exists.
   nvidia-modprobe -u -c=0 > /dev/null 2>&1 || true
-  [ "$(avail_mb)" -ge "$NEED_MB" ] || log "memory short: $(avail_mb) MB free, $NEED_MB MB needed; starting anyway"
+  need=$(need_mb "$name")
+  [ "$(avail_mb)" -ge "$need" ] || log "memory short: $(avail_mb) MB free, about $need MB needed; starting anyway"
   if ! systemctl start "$(unit "$name")"; then
     do_off "the model server did not start"; return 1
   fi
@@ -176,10 +244,12 @@ refuse_if_busy() {
 }
 
 do_on() {
-  local name="" now_flag=0 arg
+  local name="" how=wait held_flag=0 arg
   for arg in "$@"; do
     case "$arg" in
-      --now) now_flag=1 ;;
+      --now) how=requeue ;;
+      --pause) how=pause ;;
+      --held) held_flag=1 ;;
       -*) echo "unknown option: $arg" >&2; exit 2 ;;
       *) name="$arg" ;;
     esac
@@ -189,7 +259,12 @@ do_on() {
       refuse "AI mode is already on with $(model); turn it off first"
     fi
     echo "AI mode is already on ($(model), $(phase))"
-    [ "$now_flag" -eq 1 ] && [ "$(phase)" = waiting ] && requeue_here
+    if [ "$(phase)" = waiting ]; then
+      case "$how" in
+        requeue) requeue_here ;;
+        pause) pause_here "$(model)" ;;
+      esac
+    fi
     start_if_ready
     write_metrics
     return 0
@@ -199,23 +274,29 @@ do_on() {
   # The quick refusals first, then the files (minutes the first time), then the
   # quick ones again under the lock that gaming mode also takes.
   refuse_if_busy
-  # Before anything is paused: a model that fails its check never drains the machine.
+  # Before anything is paused: a model that fails its check never touches research.
   verify_model "$name" || refuse "the files of $name did not check out (see $LOG)"
   exec 8> "$GPU_LOCK"
   flock -w 60 8 || refuse "gaming mode is starting or stopping; try again in a minute"
   refuse_if_busy
 
-  rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since" "$STATE/tokens"
-  echo "$name" > "$STATE/model"; echo waiting > "$STATE/phase"; echo 0 > "$STATE/requeued"
+  rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since" "$STATE/tokens" "$STATE/held"
+  : > "$PAUSED"
+  echo "$name" > "$STATE/model"; echo waiting > "$STATE/phase"
+  [ "$held_flag" -eq 1 ] && touch "$STATE/held"
   now > "$STATE/active"
   flock -u 8
-  say "on ($name)"
+  say "on ($name$([ "$held_flag" -eq 1 ] && echo ', while a terminal session holds it'))"
   drain
-  if [ "$now_flag" -eq 1 ]; then requeue_here
-  elif [ "$(jobs_here | wc -l)" -gt 0 ]; then
-    say "waiting for the jobs running here to end (homelab-ai on --now requeues them instead):"
-    jobs_here | sed 's/|/  /; s/^/  /'
-  fi
+  case "$how" in
+    requeue) requeue_here ;;
+    pause) pause_here "$name" ;;
+    *)
+      if [ "$(running_here | wc -l)" -gt 0 ]; then
+        say "waiting for the jobs running here to end:"
+        running_here | cut -d'|' -f1,2 | sed 's/|/  /; s/^/  /'
+      fi ;;
+  esac
   start_if_ready || exit 1
   write_metrics
 }
@@ -226,9 +307,11 @@ do_off() {
   [ -n "$name" ] && systemctl stop "$(unit "$name")" 2>/dev/null
   # Any other model server left running, whatever its name.
   systemctl stop "${UNIT_PREFIX}*.service" 2>/dev/null
+  resume_paused
   undrain
   if [ -e "$STATE/active" ]; then say "off ($why)"; fi
-  rm -f "$STATE/active" "$STATE/model" "$STATE/phase" "$STATE/idle_since" "$STATE/tokens"
+  rm -f "$STATE/active" "$STATE/model" "$STATE/phase" "$STATE/idle_since" "$STATE/tokens" "$STATE/held"
+  find "$HOLDS" -maxdepth 1 -type f -delete 2>/dev/null
   write_metrics
 }
 
@@ -237,7 +320,7 @@ server_get() { curl -sf --max-time 5 --unix-socket "$MODEL_SOCKET" "http://local
 server_metrics() { server_get /metrics; }
 
 check_idle() {
-  local m busy total last t idle
+  local m busy total last t idle limit
   t=$(now)
   m=$(server_metrics) || return 0
   busy=$(awk '/^llamacpp:requests_processing / {printf "%d", $2}' <<< "$m")
@@ -248,27 +331,33 @@ check_idle() {
     echo "$t" > "$STATE/idle_since"; return 0
   fi
   [ -e "$STATE/idle_since" ] || echo "$t" > "$STATE/idle_since"
-  idle=$(( t - $(cat "$STATE/idle_since") ))
-  [ "$idle" -ge "$IDLE_S" ] && do_off "no request for $(( idle / 60 )) min"
+  idle=$(( t - $(cat "$STATE/idle_since") )); limit=$(idle_limit)
+  [ "$idle" -ge "$limit" ] && do_off "no request for $(( idle / 60 )) min"
 }
 
 do_tick() {
   local name
   if [ -e "$STATE/active" ]; then
     name=$(model)
-    case "$(phase)" in
-      waiting) start_if_ready ;;
-      starting|serving)
-        if ! systemctl is-active --quiet "$(unit "$name")"; then
-          do_off "the model server stopped ($(systemctl show -p Result --value "$(unit "$name")" 2>/dev/null))"
-        else
-          if [ "$(phase)" = starting ] && server_get /health > /dev/null; then
-            echo serving > "$STATE/phase"; say "serving $name"
-          fi
-          check_idle
-        fi ;;
-    esac
+    # Held by terminal sessions: it ends when the last one is gone.
+    if held && [ "$(fresh_holds)" -eq 0 ] && [ $(( $(now) - $(cat "$STATE/active") )) -ge "$HOLD_GRACE_S" ]; then
+      do_off "no terminal session holds it any more"
+    else
+      case "$(phase)" in
+        waiting) start_if_ready ;;
+        starting|serving)
+          if ! systemctl is-active --quiet "$(unit "$name")"; then
+            do_off "the model server stopped ($(systemctl show -p Result --value "$(unit "$name")" 2>/dev/null))"
+          else
+            if [ "$(phase)" = starting ] && server_get /health > /dev/null; then
+              echo serving > "$STATE/phase"; say "serving $name"
+            fi
+            check_idle
+          fi ;;
+      esac
+    fi
   else
+    resume_paused
     undrain
   fi
   write_devices
@@ -281,10 +370,11 @@ label() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n'; }
 write_metrics() {
   write_state
   [ -d "$TEXTFILE_DIR" ] || return 0
-  local tmp active=0 since=0 waiting=0 idle=0 refused_at=0 p
+  local tmp active=0 since=0 waiting=0 paused=0 idle=0 refused_at=0 p
   p=$(phase)
   [ -e "$STATE/active" ] && { active=1; since=$(cat "$STATE/active"); }
-  [ "$p" = waiting ] && waiting=$(jobs_here | wc -l)
+  [ "$p" = waiting ] && waiting=$(running_here | wc -l)
+  [ -s "$PAUSED" ] && paused=$(awk -F'\t' '$3 == "paused"' "$PAUSED" | wc -l)
   [ -e "$STATE/idle_since" ] && idle=$(( $(now) - $(cat "$STATE/idle_since") ))
   [ -e "$STATE/refused_at" ] && refused_at=$(cat "$STATE/refused_at")
   tmp=$(mktemp "$TEXTFILE_DIR/.homelab_ai.XXXXXX")
@@ -301,9 +391,15 @@ write_metrics() {
     echo "# HELP homelab_ai_jobs_waiting Slurm jobs AI mode is waiting for."
     echo "# TYPE homelab_ai_jobs_waiting gauge"
     echo "homelab_ai_jobs_waiting $waiting"
-    echo "# HELP homelab_ai_jobs_requeued_total Slurm jobs requeued by AI mode (on --now)."
+    echo "# HELP homelab_ai_jobs_paused Slurm jobs AI mode has paused and not resumed yet."
+    echo "# TYPE homelab_ai_jobs_paused gauge"
+    echo "homelab_ai_jobs_paused $paused"
+    echo "# HELP homelab_ai_jobs_requeued_total Slurm jobs requeued by AI mode."
     echo "# TYPE homelab_ai_jobs_requeued_total counter"
     echo "homelab_ai_jobs_requeued_total $(cat "$STATE/requeued_total" 2>/dev/null || echo 0)"
+    echo "# HELP homelab_ai_sessions Terminal sessions holding AI mode."
+    echo "# TYPE homelab_ai_sessions gauge"
+    echo "homelab_ai_sessions $(fresh_holds)"
     echo "# HELP homelab_ai_idle_seconds How long the server has had no request."
     echo "# TYPE homelab_ai_idle_seconds gauge"
     echo "homelab_ai_idle_seconds $idle"
@@ -328,10 +424,11 @@ write_metrics() {
 write_state() {
   mkdir -p "$PUBLIC"
   local tmp jobs=""
-  if [ -e "$STATE/active" ] || [ "${1:-}" = jobs ]; then jobs=$(jobs_here); fi
+  if [ -e "$STATE/active" ] || [ "${1:-}" = jobs ]; then jobs=$(running_here | cut -d'|' -f1,2); fi
   tmp=$(mktemp "$PUBLIC/.state.XXXXXX")
   STATE="$STATE" MODEL_CONF="$MODEL_CONF" MODELS_DIR="$MODELS_DIR" DEFAULT_MODEL="$DEFAULT_MODEL" \
-  IDLE_S="$IDLE_S" PHASE="$(phase)" JOBS="$jobs" python3 - > "$tmp" <<'PY'
+  NEED_MB="$NEED_MB" IDLE_LIMIT="$(idle_limit)" PHASE="$(phase)" JOBS="$jobs" SESSIONS="$(fresh_holds)" \
+  AVAIL_MB="$(avail_mb)" python3 - > "$tmp" <<'PY'
 import glob, json, os, re, time
 env, state = os.environ, os.environ["STATE"]
 def read(name, default=""):
@@ -357,17 +454,27 @@ for path in sorted(glob.glob(os.path.join(env["MODEL_CONF"], "*.env"))):
         except OSError:
             ok = False
         checked = checked and ok
-    models.append({"name": name, "checked": checked, "default": name == env["DEFAULT_MODEL"]})
+    models.append({"name": name, "checked": checked, "default": name == env["DEFAULT_MODEL"],
+                   "memory_mb": int(conf(path, "AI_MEMORY_MB") or env["NEED_MB"])})
 active = os.path.exists(os.path.join(state, "active"))
 idle_since = read("idle_since")
+paused = []
+for line in read("paused.tsv").splitlines():
+    parts = line.split("\t")
+    if len(parts) >= 3:
+        paused.append({"id": parts[0], "name": parts[1], "action": parts[2]})
 print(json.dumps({
     "phase": env["PHASE"] if active else "off",
     "model": read("model") if active else "",
     "since": int(read("active") or 0),
+    "held": active and os.path.exists(os.path.join(state, "held")),
+    "sessions": int(env["SESSIONS"] or 0),
     "checking": read("checking") or None,
     "jobs": [dict(zip(("id", "name"), line.split("|", 1))) for line in env["JOBS"].splitlines() if line],
+    "paused": paused,
+    "memory_available_mb": int(env["AVAIL_MB"] or 0),
     "idle_minutes": (int(time.time()) - int(idle_since)) // 60 if active and idle_since else None,
-    "idle_limit_minutes": int(env["IDLE_S"]) // 60,
+    "idle_limit_minutes": int(env["IDLE_LIMIT"]) // 60,
     "refused": read("refused"), "refused_at": int(read("refused_at") or 0),
     "models": models, "updated": int(time.time()),
 }))
@@ -395,19 +502,37 @@ print(json.dumps(out))' > "$tmp"; then
   fi
 }
 
-# The gateway's request: "on [--now] <model>" or "off ...". Read once, then removed;
-# only lower-case letters, digits, dots, dashes, underscores and spaces are kept.
+# The gateway's requests, oldest first, one file each: "on [--pause|--now] <model>
+# [held]", "off ...", or "release" (a terminal session ended). Each is read once,
+# then removed; only lower-case letters, digits, dots, dashes, underscores and
+# spaces are kept, and only those three verbs are acted on.
 do_request() {
-  [ -f "$REQUEST" ] || return 0
-  local line words
-  line=$(head -c 200 "$REQUEST" | head -n 1 | tr -cd 'a-z0-9._ -')
-  rm -f "$REQUEST"
-  read -r -a words <<< "$line"
-  case "${words[0]:-}" in
-    on) log "request from a device: ${words[*]}"; (do_on "${words[@]:1}") ;;
-    off) log "request from a device: off"; do_off "asked from a device" ;;
-    *) log "ignored a request that was neither on nor off" ;;
-  esac
+  local f line words args w
+  for f in "$REQUESTS"/request.*; do
+    [ -f "$f" ] || continue
+    line=$(head -c 200 "$f" | head -n 1 | tr -cd 'a-z0-9._ -')
+    rm -f "$f"
+    read -r -a words <<< "$line"
+    case "${words[0]:-}" in
+      on)
+        args=()
+        for w in "${words[@]:1}"; do
+          case "$w" in
+            --pause|--now) args+=("$w") ;;
+            held) args+=(--held) ;;
+            -*) log "ignored a request with an unknown option: $w"; continue 2 ;;
+            *) args+=("$w") ;;
+          esac
+        done
+        log "request from a device: ${words[*]}"; (do_on "${args[@]}") ;;
+      off) log "request from a device: off"; do_off "asked from a device" ;;
+      release)
+        if [ -e "$STATE/active" ] && held && [ "$(fresh_holds)" -eq 0 ]; then
+          do_off "the last terminal session ended"
+        fi ;;
+      *) log "ignored a request that was neither on, off nor release" ;;
+    esac
+  done
 }
 
 do_status() {
@@ -415,16 +540,21 @@ do_status() {
   p=$(phase)
   if [ -e "$STATE/active" ]; then
     echo "AI mode: on since $(date -d "@$(cat "$STATE/active")" '+%F %T'), model $(model), $p"
+    held && echo "held by $(fresh_holds) terminal session(s); it ends when the last one does"
     case "$p" in
-      waiting) echo "waiting for these jobs to end (homelab-ai on --now requeues them):"; jobs_here | sed 's/|/  /; s/^/  /' ;;
+      waiting) echo "waiting for these jobs to end:"; running_here | cut -d'|' -f1,2 | sed 's/|/  /; s/^/  /' ;;
       starting) echo "the model is loading" ;;
-      serving) [ -e "$STATE/idle_since" ] && echo "no request for $(( ($(now) - $(cat "$STATE/idle_since")) / 60 )) min (stops after $(( IDLE_S / 60 )))" ;;
+      serving) [ -e "$STATE/idle_since" ] && echo "no request for $(( ($(now) - $(cat "$STATE/idle_since")) / 60 )) min (stops after $(( $(idle_limit) / 60 )))" ;;
     esac
   else
     echo "AI mode: off"
   fi
+  if [ -s "$PAUSED" ]; then
+    echo "jobs paused by AI mode (id, name, now):"
+    awk -F'\t' '{printf "  %s  %s  %s\n", $1, $2, $3}' "$PAUSED"
+  fi
   [ -s "$STATE/refused" ] && echo "last refusal: $(cat "$STATE/refused")"
-  echo "memory free: $(avail_mb) MB (the model needs about $NEED_MB MB)"
+  echo "memory free: $(avail_mb) MB"
 }
 
 do_models() {
@@ -440,7 +570,8 @@ do_models() {
         ok="not checked yet (checked on first use)"
       fi
     done
-    printf '%s%s  %s\n' "$name" "$([ "$name" = "$DEFAULT_MODEL" ] && echo ' (default)')" "$ok"
+    printf '%s%s  needs about %s MB  %s\n' "$name" "$([ "$name" = "$DEFAULT_MODEL" ] && echo ' (default)')" \
+      "$(need_mb "$name")" "$ok"
   done
 }
 
@@ -449,7 +580,7 @@ case "${1:-}" in
   status) do_status; exit 0 ;;
   models) do_models; exit 0 ;;
   on|off|tick|request) ;;
-  *) echo "usage: homelab-ai on [--now] [model]|off [why]|tick|request|status|models" >&2; exit 2 ;;
+  *) echo "usage: homelab-ai on [--pause|--now] [--held] [model]|off [why]|tick|request|status|models" >&2; exit 2 ;;
 esac
 exec 9> /run/lock/homelab-ai.lock
 flock -w 300 9 || { log "busy: another run held the lock for 5 minutes"; echo "busy: try again in a few minutes" >&2; exit 1; }

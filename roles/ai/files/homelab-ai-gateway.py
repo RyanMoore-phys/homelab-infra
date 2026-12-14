@@ -7,10 +7,12 @@ group may open, and talks to the model server over the server's own Unix
 socket. Every device reaches it over SSH, through homelab-ai-bridge, which
 names the device the request came from.
 
-It does four things, and nothing else:
+It does these things, and nothing else:
 * lists the models and AI mode's state (read from the switch's state file);
-* asks the switch to turn AI mode on or off (a request file, as gaming mode's
-  buttons do); the switch, run by root, decides and may refuse;
+* asks the switch to turn AI mode on or off (a request file each, as gaming
+  mode's buttons do); the switch, run by root, decides and may refuse;
+* keeps each open terminal session's hold (a file it renews about every
+  minute): AI mode started from a terminal ends when no session holds it;
 * passes a conversation to the model and streams the answer back, with only
   the fields it allows (no server settings can be changed through it);
 * writes every conversation turn to the log on the models' disk: time,
@@ -41,6 +43,8 @@ import time
 import uuid
 
 MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+SESSION = re.compile(r"^[a-f0-9]{8,32}$")
+START_HOW = {"wait": [], "pause": ["--pause"], "now": ["--now"]}
 EFFORTS = ("off", "low", "high", "xhigh")
 MAX_LINE = 8 * 1024 * 1024   # one request: the whole conversation
 MAX_MESSAGES = 400
@@ -89,7 +93,9 @@ class Gateway:
     def __init__(self, env):
         self.state_file = env["STATE_FILE"]
         self.devices_file = env["DEVICES_FILE"]
-        self.request_file = env["REQUEST_FILE"]
+        self.request_dir = env["REQUEST_DIR"]
+        self.holds_dir = env["HOLDS_DIR"]
+        self.hold_grace_s = int(env.get("HOLD_GRACE_S", "150"))
         self.model_socket = env["MODEL_SOCKET"]
         self.log_dir = env["LOG_DIR"]
         self.allowed_group = env["CLIENT_GROUP"]
@@ -134,10 +140,29 @@ class Gateway:
         return read_json(self.state_file, {"phase": "unknown", "models": []})
 
     def ask_switch(self, words):
-        tmp = self.request_file + ".tmp"
+        """One request file each, named by time, so the switch reads them in order."""
+        name = f"request.{time.time_ns()}.{os.getpid()}"
+        tmp = os.path.join(self.request_dir, "." + name)
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(" ".join(words) + "\n")
-        os.replace(tmp, self.request_file)
+        os.replace(tmp, os.path.join(self.request_dir, name))
+
+    def hold(self, session, who):
+        """A terminal session says it is still open."""
+        os.makedirs(self.holds_dir, exist_ok=True)
+        path = os.path.join(self.holds_dir, session)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"device": who["device"], "user": who["user"], "time": now_iso()}, f)
+        os.replace(tmp, path)
+
+    def fresh_holds(self):
+        try:
+            names = [n for n in os.listdir(self.holds_dir) if not n.endswith(".tmp")]
+        except OSError:
+            return 0
+        limit = time.time() - self.hold_grace_s
+        return sum(1 for n in names if os.path.getmtime(os.path.join(self.holds_dir, n)) >= limit)
 
     def stream_model(self, body, send):
         """Pass one request to the model server; relay the answer; return what it said."""
@@ -235,17 +260,44 @@ class Gateway:
         op = req.get("op")
         if op == "status":
             return send({"type": "status", **self.state()})
+        session = str(req.get("session", ""))
+        if op == "hold":
+            if not SESSION.match(session):
+                return send({"type": "error", "message": "bad session"})
+            self.hold(session, who)
+            return send({"type": "held", "sessions": self.fresh_holds()})
+        if op == "release":
+            if not SESSION.match(session):
+                return send({"type": "error", "message": "bad session"})
+            try:
+                os.unlink(os.path.join(self.holds_dir, session))
+            except FileNotFoundError:
+                pass
+            others = self.fresh_holds()
+            self.log({"time": now_iso(), "id": str(uuid.uuid4()), "op": "release", "device": who["device"],
+                      "source": who["source"], "user": who["user"], "session": session, "others": others})
+            self.ask_switch(["release"])
+            return send({"type": "released", "others": others})
         if op in ("start", "stop"):
+            how = str(req.get("how", "wait"))
+            held = bool(req.get("hold"))
             if op == "start":
                 model = str(req.get("model", ""))
                 names = {m.get("name") for m in self.state().get("models", [])}
                 if not MODEL_NAME.match(model) or model not in names:
                     return send({"type": "error", "message": f"no model called '{model}' (ai list)"})
-                words = ["on", "--now", model] if req.get("now") else ["on", model]
+                if how not in START_HOW:
+                    return send({"type": "error", "message": "how must be wait, pause or now"})
+                if held:
+                    if not SESSION.match(session):
+                        return send({"type": "error", "message": "bad session"})
+                    self.hold(session, who)  # before the switch can look for it
+                words = ["on", *START_HOW[how], model] + (["held"] if held else [])
             else:
                 model, words = None, ["off", "requested"]
             self.log({"time": now_iso(), "id": str(uuid.uuid4()), "op": op, "device": who["device"],
-                      "source": who["source"], "user": who["user"], "model": model, "now": bool(req.get("now"))})
+                      "source": who["source"], "user": who["user"], "model": model, "how": how,
+                      "held": held, "session": session})
             self.ask_switch(words)
             return send({"type": "requested", "asked_at": time.time()})
         if op == "chat":

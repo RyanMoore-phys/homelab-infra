@@ -51,17 +51,27 @@ In a conversation, `/clear` forgets it and `/exit` (or Ctrl-D) ends it.
 ```text
 $ ai qwen4-35b-a3b
 2 research job(s) are running on the gateway: 673_6 cue_ab, 672_8 cue_ab
-[w]ait for them to end, [r]equeue them now (they restart from the beginning), or [c]ancel? w
-waiting for 2 research job(s) on the gateway to end: 673_6 cue_ab, 672_8 cue_ab
+Paused jobs keep their memory: about 6500 MB would be free and qwen4-35b-a3b needs about 10240 MB, so the
+newest paused job would be requeued (it restarts from the beginning later).
+[p]ause them until you exit, [w]ait for them to end, [r]equeue them now (they restart from the beginning), or [c]ancel? p
 checking qwen4-35b-a3b's files against their published checksums (the first time takes a few minutes)
 loading qwen4-35b-a3b (a minute or two)
 qwen4-35b-a3b is ready
+research job 672_8 (cue_ab): paused
+research job 673_6 (cue_ab): requeued
 qwen4-35b-a3b in /Users/you/homelab-infra. /clear forgets, /exit or Ctrl-D ends.
 ›
 ```
 
-Ctrl-C while it waits leaves AI mode waiting; `ai status` follows it and `ai off`
-cancels it.
+`--pause`, `--wait` and `--now` answer the question in advance.
+
+**Ending.** AI mode lasts while an `ai` session uses it. When you leave (`/exit`,
+Ctrl-D, Ctrl-C while it waits, or closing the terminal) and no other session holds
+it, it ends at once: the server stops, paused jobs resume, requeued ones start
+again, and the gateway takes jobs again. A session that vanishes without leaving (a
+laptop closed, a dropped connection) is noticed at the next minute after 150
+seconds without its hold. `ai <model> --keep` keeps it on after you leave, until
+`ai off` or 30 idle minutes; while held, it also stops after 2 idle hours.
 
 **What the AI may do.** In the folder you started `ai` in, it lists, reads and
 searches files on its own. For anything else it stops and shows you exactly what

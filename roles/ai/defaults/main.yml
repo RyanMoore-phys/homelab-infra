@@ -59,16 +59,27 @@ ai_models:
     args: >-
       --ple {{ ai_models_dir }}/qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
       --ctx-size 32768 --jinja
+    # RAM it needs free (MB): the experts that do not fit on the GPU and the token
+    # table. A paused research job keeps its memory; while less than this is free,
+    # the newest paused job is requeued.
+    memory_mb: 10240
 ai_default_model: qwen4-35b-a3b
 
-# Free memory the server needs before it starts (MB). With fewer, it starts
-# anyway and logs it. The server's own ceiling keeps about 2 GB for routing.
+# Free memory a model needs before it starts (MB), unless its entry says
+# (memory_mb). With less, it starts anyway and logs it. The server's own
+# ceiling keeps about 2 GB for routing.
 ai_memory_needed_mb: 10240
 ai_memory_max: 13G
 
-# AI mode stops by itself after this long with no request. This is also how long
-# there is to ask the first question after it starts.
+# How AI mode ends:
+# * started from a terminal (`ai <model>`): when no terminal session holds it.
+#   Each open session renews its hold about every minute; with none renewed for
+#   ai_hold_grace_seconds (a closed laptop, a dropped connection), it ends;
+# * either way, after this long with no request (held by a session, the longer
+#   limit), and with `ai off`.
+ai_hold_grace_seconds: 150
 ai_idle_minutes: 30
+ai_idle_minutes_held: 120
 
 # AI mode refuses while the research campaign runs a stage here, or while one of
 # its jobs runs (the same rules as gaming mode, read from its settings).
