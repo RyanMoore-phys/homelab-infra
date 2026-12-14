@@ -48,10 +48,20 @@
     - slurm
 
 # After Slurm: gaming mode pauses and resumes this machine's Slurm jobs.
+# Tagged so it can be applied alone (--tags gaming).
 - name: Gaming mode on the machine with the GPU
   hosts: gaming
+  tags: [gaming]
   roles:
     - gaming
+
+# After Slurm: AI mode drains this machine's Slurm work and gives it back; it
+# and gaming mode refuse while the other is on (ADR-0014). --tags ai alone.
+- name: AI mode on the machine with the GPU
+  hosts: ai
+  tags: [ai]
+  roles:
+    - ai
 
 - name: The game library
   hosts: games_library

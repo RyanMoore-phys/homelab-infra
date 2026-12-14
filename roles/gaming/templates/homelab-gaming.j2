@@ -38,6 +38,9 @@ CAMPAIGN_SERVICE="{{ gaming_campaign_service }}"
 CAMPAIGN_STATE="{{ gaming_campaign_state_file }}"
 PERTURB_LOG="{{ gaming_perturb_log_name }}"
 PERTURB_TEXT="{{ gaming_perturb_text }}"
+AI_ACTIVE="{{ gaming_ai_active_file }}"
+# Held by gaming mode and AI mode while either turns itself on: only one can.
+GPU_LOCK=/run/lock/homelab-gpu-mode.lock
 DRAIN_REASON="gaming mode"
 DISPLAY_UNIT=homelab-gaming-display.service
 
@@ -161,11 +164,15 @@ undrain() {
 do_on() {
   local t id name start st logs base nstate blocked candidates
   [ -e "$STATE/active" ] && refuse "gaming mode is already on"
+  exec 8> "$GPU_LOCK"
+  flock -w 60 8 || refuse "AI mode is starting or stopping; try again in a minute"
+  [ -e "$AI_ACTIVE" ] && refuse "AI mode is on (homelab-ai off ends it)"
   blocked=$(campaign_busy) && refuse "$blocked"
   blocked=$(blocked_jobs | paste -sd' ' -)
   [ -n "$blocked" ] && refuse "a research campaign job runs on $NODE: $blocked"
   rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since"
   t=$(now); echo "$t" > "$STATE/active"; : > "$JOBS"
+  flock -u 8
   log "on"
 
   nstate=$(sinfo -h -N -n "$NODE" -o '%T' 2>/dev/null | head -n 1)

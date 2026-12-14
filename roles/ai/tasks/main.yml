@@ -1,0 +1,304 @@
+---
+# AI mode on the gateway (ADR-0014): a local language-model server that only the
+# switch (homelab-ai) starts, after this machine's Slurm work has ended. Nothing
+# here starts the server; it never runs at boot.
+
+- name: Check that the CUDA compiler is installed
+  ansible.builtin.stat:
+    path: "{{ ai_cuda_dir }}/bin/nvcc"
+  register: ai_nvcc
+
+- name: Stop if there is no CUDA toolkit (installed by hand, not by this role)
+  ansible.builtin.assert:
+    that: ai_nvcc.stat.exists
+    fail_msg: "No CUDA compiler at {{ ai_cuda_dir }}/bin/nvcc; install NVIDIA's CUDA toolkit first."
+    quiet: true
+
+# scontrol, squeue and sinfo to drain this machine; the compilers for the build.
+- name: Install the build tools and the Slurm client tools
+  ansible.builtin.apt:
+    name: [build-essential, cmake, git, curl, slurm-client]
+    state: present
+
+- name: Make the model server's user
+  ansible.builtin.user:
+    name: "{{ ai_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Make the group that may read the API key
+  ansible.builtin.group:
+    name: "{{ ai_client_group }}"
+    system: true
+  register: ai_group
+
+- name: Let the owner use `ai` on this machine
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: "{{ ai_client_group }}"
+    append: true
+  loop: "{{ ai_client_users }}"
+  when: not (ansible_check_mode and ai_group is changed)
+
+- name: Make the AI mode directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /var/lib/homelab-ai, mode: "0755"}
+    - {path: "{{ ai_state_dir }}", mode: "0700"}
+    - {path: "{{ ai_build_dir }}", mode: "0700"}
+    - {path: "{{ ai_install_dir }}", mode: "0755"}
+    - {path: /etc/homelab-ai, mode: "0755"}
+    - {path: /etc/homelab-ai/models, mode: "0755"}
+  register: ai_dirs
+
+# The disk the models are on. nofail: a missing disk never stops the router from
+# booting; AI mode then refuses because the files are missing.
+- name: Mount the models' disk
+  ansible.posix.mount:
+    path: "{{ ai_models_mount }}"
+    src: "UUID={{ ai_models_device_uuid }}"
+    fstype: ext4
+    opts: nodev,nosuid,noexec,nofail,x-systemd.device-timeout=30s
+    state: mounted
+  when: ai_models_device_uuid | length > 0
+
+# --- llama.cpp ----------------------------------------------------------------
+- name: Check whether this llama.cpp release is already built
+  ansible.builtin.stat:
+    path: "{{ ai_install_dir }}/{{ ai_llama_release }}/bin/llama-server"
+  register: ai_installed
+
+- name: Fetch the llama.cpp source at the pinned release
+  ansible.builtin.git:
+    repo: "{{ ai_llama_repo }}"
+    dest: "{{ ai_build_dir }}/src-{{ ai_llama_release }}"
+    version: "{{ ai_llama_release }}"
+    depth: 1
+    single_branch: true
+    update: false
+  register: ai_src
+  when: not ai_installed.stat.exists
+
+- name: Refuse any source but the pinned commit
+  ansible.builtin.assert:
+    that: ai_src.after == ai_llama_commit
+    fail_msg: "{{ ai_llama_release }} is {{ ai_src.after }}, not the pinned {{ ai_llama_commit }}; stopping."
+    quiet: true
+  when: not ai_installed.stat.exists and not ansible_check_mode
+
+- name: Fetch the release's chat page (pinned by its published SHA-256)
+  ansible.builtin.get_url:
+    url: "{{ ai_llama_ui_url }}"
+    dest: "{{ ai_build_dir }}/llama-{{ ai_llama_release }}-ui.tar.gz"
+    checksum: "sha256:{{ ai_llama_ui_sha256 }}"
+    mode: "0600"
+  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_dirs is changed)
+
+- name: Make the chat page's folder in the source
+  ansible.builtin.file:
+    path: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist"
+    state: directory
+    mode: "0755"
+  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_src is changed)
+
+- name: Unpack the chat page where the build embeds it from
+  ansible.builtin.unarchive:
+    src: "{{ ai_build_dir }}/llama-{{ ai_llama_release }}-ui.tar.gz"
+    dest: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    creates: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist/index.html"
+  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_src is changed)
+
+- name: Write the build script
+  ansible.builtin.template:
+    src: homelab-ai-build.j2
+    dest: /usr/local/sbin/homelab-ai-build
+    owner: root
+    group: root
+    mode: "0755"
+
+# A transient unit: no network (the build downloads nothing), low CPU and disk
+# priority, and its own memory limit. The first build takes a long while.
+- name: Build llama-server (once per release)
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --wait
+      - --pipe
+      - --collect
+      - --quiet
+      - --unit=homelab-ai-build
+      - --property=IPAddressDeny=any
+      - --property=MemoryMax={{ ai_build_memory_max }}
+      - --property=CPUWeight=20
+      - --property=IOSchedulingClass=idle
+      - --property=Nice=10
+      - /usr/local/sbin/homelab-ai-build
+    creates: "{{ ai_install_dir }}/{{ ai_llama_release }}/bin/llama-server"
+  async: 10800
+  poll: 30
+  when: not ai_installed.stat.exists and not ansible_check_mode
+
+- name: Point the server at this release
+  ansible.builtin.file:
+    src: "{{ ai_install_dir }}/{{ ai_llama_release }}"
+    dest: "{{ ai_install_dir }}/current"
+    state: link
+  when: not ansible_check_mode or ai_installed.stat.exists
+
+# --- Settings and the API key -------------------------------------------------
+- name: Make the API key (once, on this machine)
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail && umask 027 && openssl rand -hex 32 > /etc/homelab-ai/api-key
+      && chgrp {{ ai_client_group }} /etc/homelab-ai/api-key
+    executable: /bin/bash
+    creates: /etc/homelab-ai/api-key
+  no_log: true
+  when: not ansible_check_mode
+
+# Browsers may call the server only from its own published page. The tailnet
+# name is read here, never stored in the repository.
+- name: Read this machine's tailnet name
+  ansible.builtin.command: tailscale status --json
+  register: ai_ts_status
+  changed_when: false
+  check_mode: false
+
+- name: Write the server's settings
+  vars:
+    ai_origin: >-
+      https://{{ (ai_ts_status.stdout | from_json).Self.DNSName | regex_replace('\.$', '') }}:{{ ai_serve_port }}
+  ansible.builtin.copy:
+    dest: /etc/homelab-ai/server.env
+    content: |
+      # Managed by Ansible (ai role).
+      # The page the server's chat page is published at (tailscale serve).
+      AI_CORS_ORIGINS="{{ ai_origin }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: not (ansible_check_mode and ai_dirs is changed)
+
+- name: Write the settings `ai` uses on this machine
+  ansible.builtin.copy:
+    dest: /etc/homelab-ai/client.env
+    content: |
+      # Managed by Ansible (ai role). Read by `ai` on this machine.
+      AI_URL=http://127.0.0.1:{{ ai_port }}
+      AI_KEY_FILE=/etc/homelab-ai/api-key
+    owner: root
+    group: root
+    mode: "0644"
+  when: not (ansible_check_mode and ai_dirs is changed)
+
+# AI_FILES: every file of the model and its published SHA-256, "file:sha256 ...".
+- name: Write each model's settings
+  vars:
+    ai_model_files: "{{ [item] + item.extra_files | default([]) }}"
+  ansible.builtin.copy:
+    dest: "/etc/homelab-ai/models/{{ item.name }}.env"
+    content: |
+      # Managed by Ansible (ai role). Read by homelab-ai and the server's unit.
+      AI_MODEL="{{ ai_models_dir }}/{{ item.file }}"
+      AI_ARGS="{{ item.args | default('') | trim }}"
+      AI_FILES="{% for f in ai_model_files %}{{ f.file }}:{{ f.sha256 }}{{ ' ' if not loop.last }}{% endfor %}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ai_models }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not (ansible_check_mode and ai_dirs is changed)
+
+# --- The server's unit, the switch and its timer ------------------------------
+- name: Write the model server's unit
+  ansible.builtin.template:
+    src: homelab-ai-server@.service.j2
+    dest: /etc/systemd/system/homelab-ai-server@.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Write the AI mode switch
+  ansible.builtin.template:
+    src: homelab-ai.j2
+    dest: /usr/local/sbin/homelab-ai
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the switch's minute timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: homelab-ai-tick.service
+      content: |
+        # Managed by Ansible (ai role).
+        [Unit]
+        Description=AI mode: start after the jobs end, stop when idle, publish metrics
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-ai tick
+    - name: homelab-ai-tick.timer
+      content: |
+        # Managed by Ansible (ai role).
+        [Unit]
+        Description=AI mode, every minute
+
+        [Timer]
+        OnBootSec=2min
+        OnUnitActiveSec=1min
+        AccuracySec=10s
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+  register: ai_units
+
+- name: Rotate the AI mode log
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/homelab-ai
+    content: |
+      # Managed by Ansible (ai role).
+      {{ ai_log }} {
+        monthly
+        rotate 12
+        compress
+        missingok
+        notifempty
+      }
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the `ai` command
+  ansible.builtin.copy:
+    src: ai
+    dest: /usr/local/bin/ai
+    owner: root
+    group: root
+    mode: "0755"
+
+# The timer only: the server itself starts only when someone turns AI mode on.
+- name: Start the minute timer
+  ansible.builtin.systemd_service:
+    name: homelab-ai-tick.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode or ai_units is not changed

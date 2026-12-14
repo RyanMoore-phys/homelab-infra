@@ -44,6 +44,10 @@ gaming_block_job_patterns:
 gaming_campaign_service: ""
 gaming_campaign_state_file: ""
 
+# AI mode (ADR-0014) also needs the whole GPU: gaming mode refuses while AI
+# mode is on, and AI mode while gaming is. This is AI mode's "on" marker.
+gaming_ai_active_file: /var/lib/homelab-ai/state/active
+
 # A suspended training job can wake with one env step timed out, which cuts one
 # episode short; it logs this line when it happens. After a job resumes, its
 # open log files of this name are checked for new occurrences, and the job is

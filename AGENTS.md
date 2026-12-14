@@ -104,6 +104,12 @@ After changing `inventory/hosts.ci.yml`, copy it to the runner
   Everything a streaming device can reach runs in the games container as
   uid 1500 with no capabilities; Docker on the gateway manages no network.
   Gaming mode never pauses a job the research campaign manages (`sw_*`).
+* **AI mode** ([ADR-0014](docs/decisions/0014-ai-mode-on-the-gpu-gateway.md)).
+  The model server runs as `llm`, listens on localhost only and may reach no
+  other address (`IPAddressDeny=any`); llama.cpp is pinned by commit and built
+  with the network denied. AI mode drains and waits (or requeues), never
+  suspends: the model needs the memory. It and gaming mode refuse while the
+  other is on.
 
 ## Common tasks
 

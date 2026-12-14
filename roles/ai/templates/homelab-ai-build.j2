@@ -1,0 +1,46 @@
+#!/bin/bash
+# Managed by Ansible (ai role). ADR-0014.
+# Build llama-server from the pinned llama.cpp source with CUDA, and install it
+# beside earlier builds. Ansible runs this in a transient systemd unit with the
+# network denied, at low priority and in its own memory limit, so the build
+# fetches nothing and cannot take memory from a research job.
+#
+#   homelab-ai-build    (no arguments; everything comes from the role's settings)
+set -euo pipefail
+
+RELEASE="{{ ai_llama_release }}"
+SRC="{{ ai_build_dir }}/src-$RELEASE"
+OUT="{{ ai_build_dir }}/build-$RELEASE"
+DEST="{{ ai_install_dir }}/$RELEASE"
+CUDA="{{ ai_cuda_dir }}"
+JOBS="{{ ai_build_jobs }}"
+
+[ -x "$CUDA/bin/nvcc" ] || { echo "no CUDA compiler at $CUDA/bin/nvcc" >&2; exit 1; }
+# The chat page comes from the release's own archive, unpacked by Ansible:
+# without it the build would try to download one.
+[ -f "$SRC/ui/apps/chat/dist/index.html" ] || { echo "the chat page is missing from $SRC" >&2; exit 1; }
+export PATH="$CUDA/bin:$PATH"
+
+# Only the server is built, statically linked to llama.cpp's own libraries.
+# No HTTPS client (no model downloads), no prebuilt-UI download, no helper that
+# fetches binaries, one GPU (no NCCL).
+cmake -S "$SRC" -B "$OUT" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DGGML_NATIVE=ON \
+  -DGGML_CUDA=ON \
+  -DGGML_CUDA_NCCL=OFF \
+  -DCMAKE_CUDA_COMPILER="$CUDA/bin/nvcc" \
+  -DCMAKE_CUDA_ARCHITECTURES="{{ ai_cuda_architectures }}" \
+  -DLLAMA_OPENSSL=OFF \
+  -DLLAMA_CONNECT=OFF \
+  -DLLAMA_BUILD_UI=OFF \
+  -DLLAMA_USE_PREBUILT_UI=OFF \
+  -DLLAMA_BUILD_TESTS=OFF \
+  -DLLAMA_BUILD_EXAMPLES=OFF
+cmake --build "$OUT" --target llama-server -j "$JOBS"
+
+install -d -m 0755 "$DEST" "$DEST/bin"
+install -m 0755 "$OUT/bin/llama-server" "$DEST/bin/llama-server.new"
+mv "$DEST/bin/llama-server.new" "$DEST/bin/llama-server"
+echo "installed $DEST/bin/llama-server"

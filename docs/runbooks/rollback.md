@@ -18,6 +18,17 @@ Every manual change of 2026-11-21 left a backup next to it.
 | Gateway in Slurm and the NFS export | the Undo section of [add-gateway-to-slurm.md](add-gateway-to-slurm.md) |
 | Any file the `slurm` role wrote | Ansible keeps a timestamped copy next to it (`slurm.conf.<date>~`) |
 
+Changes of 2026-12-14 ([ADR-0014](../decisions/0014-ai-mode-on-the-gpu-gateway.md)):
+
+| Change | Undo |
+|---|---|
+| AI mode on the gateway (the switch, its timer, the server unit, the `ai` command) | `sudo homelab-ai off`; `sudo systemctl disable --now homelab-ai-tick.timer`; take the gateway out of the `ai` group and the play out of `site.yml`; then remove `/usr/local/sbin/homelab-ai*`, `/usr/local/bin/ai`, `/etc/systemd/system/homelab-ai-*`, `/etc/homelab-ai`, `/etc/logrotate.d/homelab-ai` and `sudo systemctl daemon-reload` |
+| llama.cpp built on the gateway | `sudo rm -r /opt/homelab-ai /var/lib/homelab-ai`; the build tools (`build-essential`, `cmake`, `git`) were already installed |
+| The user `llm` and the group `ai-clients` | `sudo userdel llm && sudo groupdel ai-clients` |
+| The temp drive in `/etc/fstab` | remove its line (mount point `/mnt/temp_drive`) and `sudo umount /mnt/temp_drive`; the models on it stay |
+| Gaming mode refuses while AI mode is on | remove the `GPU_LOCK` and `AI_ACTIVE` lines from `roles/gaming/templates/homelab-gaming.j2` and `gaming_ai_active_file` from its defaults, then apply with `--tags gaming` |
+| Published port 8447 (once added) | remove it from `router_tailscale_serve`, then on the gateway `sudo tailscale serve --https=8447 off` |
+
 With Ansible, a rollback is a revert commit followed by a deploy in `apply`
 mode; use `--check` first to see exactly what will change back.
 

@@ -183,3 +183,10 @@ all:
       # RomM, the game library (ADR-0012)
       hosts:
         node1: {}
+    ai:
+      # The machine with the GPU lends it to a local model server (ADR-0014).
+      # Publish it with router_tailscale_serve: {https_port: 8447, target: "http://127.0.0.1:8790"}
+      hosts:
+        gateway:
+          # The file system UUID of the disk the models are on (blkid -s UUID -o value /dev/sdX1)
+          ai_models_device_uuid: "00000000-0000-0000-0000-000000000000"

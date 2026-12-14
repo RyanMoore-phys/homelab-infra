@@ -1,0 +1,65 @@
+# Managed by Ansible (ai role). ADR-0014.
+# The model server for AI mode, one model per instance (%i = the model's name).
+# Never started at boot: only homelab-ai starts and stops it.
+#
+# It listens on this machine only; `tailscale serve` publishes it to the tailnet.
+# It may reach no network address but this machine's own (IPAddressDeny), runs as
+# its own user with no capabilities, sees the models read-only, and of the
+# devices only the GPU's.
+[Unit]
+Description=AI mode: local model server for %i (this machine only)
+RequiresMountsFor={{ ai_models_dir }}
+
+[Service]
+Type=exec
+User={{ ai_user }}
+Group={{ ai_user }}
+EnvironmentFile=/etc/homelab-ai/server.env
+EnvironmentFile=/etc/homelab-ai/models/%i.env
+LoadCredential=api-key:/etc/homelab-ai/api-key
+ExecStart={{ ai_install_dir }}/current/bin/llama-server \
+  --host 127.0.0.1 --port {{ ai_port }} \
+  --offline \
+  --api-key-file %d/api-key \
+  --cors-origins ${AI_CORS_ORIGINS} \
+  --metrics \
+  --alias %i \
+  --model ${AI_MODEL} $AI_ARGS
+Restart=no
+TimeoutStopSec=30
+
+# Memory: a ceiling that leaves the router its share, and first in line for the
+# kernel's out-of-memory killer if the machine runs short anyway.
+MemoryMax={{ ai_memory_max }}
+OOMScoreAdjust=500
+
+# No network but this machine's own.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+# Only the GPU's devices.
+DevicePolicy=closed
+DeviceAllow=/dev/nvidiactl rw
+DeviceAllow=/dev/nvidia0 rw
+DeviceAllow=/dev/nvidia-uvm rw
+DeviceAllow=/dev/nvidia-uvm-tools rw
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077

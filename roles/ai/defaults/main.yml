@@ -1,0 +1,90 @@
+---
+# AI mode on the gateway (ADR-0014). The machine with the lab's GPU lends it,
+# and most of its memory, to a local language-model server, and gives it back
+# to Slurm afterwards. Nothing it runs reaches the internet.
+
+# The Slurm node this machine is.
+ai_slurm_node: "{{ inventory_hostname }}"
+
+# Where the mode keeps its state and its log.
+ai_state_dir: /var/lib/homelab-ai/state
+ai_log: /var/log/homelab-ai.log
+
+# The model server's own unprivileged user, and the group whose members may
+# read the API key (so `ai` works on this machine's own keyboard and screen).
+ai_user: llm
+ai_client_group: ai-clients
+ai_client_users: ["{{ ansible_user }}"]
+
+# The server listens on this machine only; `tailscale serve` publishes it to the
+# tailnet over HTTPS on ai_serve_port (an entry in router_tailscale_serve:
+# {https_port: 8447, target: "http://127.0.0.1:8790"}, ADR-0003). Browsers may
+# call it only from that published page.
+ai_port: 8790
+ai_serve_port: 8447
+
+# --- The models' disk ---------------------------------------------------------
+# A spinning disk added for models (the "temp drive"), mounted by its file
+# system's UUID, which lives in the private inventory. Empty: this role mounts
+# nothing and the models must already be at ai_models_dir.
+ai_models_device_uuid: ""
+ai_models_mount: /mnt/temp_drive
+ai_models_dir: /mnt/temp_drive/models
+
+# The models AI mode can serve, one at a time. Each file is checked against its
+# publisher's SHA-256 before its first use, and again whenever its size or
+# time changes. `args` are llama-server options for this model only.
+ai_models:
+  # Qwen4-35B-A3B at IQ3_XXS, by ISTA-DASLab (IST Austria), from
+  # huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF at commit 5ad37d0.
+  # A mixture of experts (3B of 35B parameters per token) with a separate
+  # n-gram table read once per token, never held in GPU memory (--ple).
+  - name: qwen4-35b-a3b
+    file: qwen4-35b-a3b/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
+    sha256: 6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033
+    extra_files:
+      - file: qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
+        sha256: 537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e
+    args: >-
+      --ple {{ ai_models_dir }}/qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
+      --ctx-size 32768 --jinja
+ai_default_model: qwen4-35b-a3b
+
+# Free memory the server needs before it starts (MB). With fewer, it starts
+# anyway and logs it. The server's own ceiling keeps about 2 GB for routing.
+ai_memory_needed_mb: 10240
+ai_memory_max: 13G
+
+# AI mode stops by itself after this long with no request. This is also how long
+# there is to ask the first question after it starts.
+ai_idle_minutes: 30
+
+# AI mode refuses while the research campaign runs a stage here, or while one of
+# its jobs runs (the same rules as gaming mode, read from its settings).
+ai_block_job_patterns: "{{ gaming_block_job_patterns | default(['sw_*']) }}"
+ai_campaign_service: "{{ gaming_campaign_service | default('') }}"
+ai_campaign_state_file: "{{ gaming_campaign_state_file | default('') }}"
+
+# Gaming mode and AI mode both need the whole GPU: each refuses while the other
+# is on. This is gaming mode's "on" marker.
+ai_gaming_active_file: /var/lib/homelab-gaming/state/active
+
+# --- llama.cpp, built here from its makers' source ----------------------------
+# Pinned by the release's full commit; the build refuses any other. Its chat
+# page is the release's own prebuilt archive, pinned by its published SHA-256, so
+# the build downloads nothing itself (it runs with the network denied).
+ai_llama_repo: https://github.com/ggml-org/llama.cpp.git
+ai_llama_release: b13269
+ai_llama_commit: 467be7e230bcba3ba9464fd6b3e594b3c6ed1beb
+ai_llama_ui_url: https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-ui.tar.gz
+ai_llama_ui_sha256: ad1dcef15975d2c4015f5053d978dc0492e435dea2946a98e9fceb10aae9f54d
+ai_build_dir: /var/lib/homelab-ai/build
+ai_install_dir: /opt/homelab-ai
+# The CUDA toolkit installed on this machine (not managed by this role), and the
+# GPU it compiles for: 120a is the RTX 50 series (Blackwell).
+ai_cuda_dir: /usr/local/cuda
+ai_cuda_architectures: 120a-real
+# The build runs at low priority beside research jobs, in its own memory limit:
+# if the compiler needs more, the build fails, not a research job.
+ai_build_jobs: 2
+ai_build_memory_max: 4G
