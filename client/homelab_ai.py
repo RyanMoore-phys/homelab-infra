@@ -52,7 +52,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 CONFIG = os.path.expanduser("~/.config/homelab-ai/env")
 LOCAL_BRIDGE = "/usr/local/bin/homelab-ai-bridge"
 EFFORTS = ("off", "low", "high", "xhigh")
@@ -200,7 +200,8 @@ def describe(st):
     phase = st.get("phase", "off")
     model = st.get("model") or ""
     if st.get("checking"):
-        return f"checking {model}'s files against their published checksums (the first time takes a few minutes)"
+        return (f"checking {st['checking']}'s files against their published checksums (the first time takes a "
+                "few minutes; nothing is paused until it is done)")
     if phase == "waiting":
         jobs = st.get("jobs", [])
         listed = ", ".join(f"{j.get('id')} {j.get('name')}" for j in jobs) or "none left"
@@ -210,6 +211,16 @@ def describe(st):
     if phase == "serving":
         return f"{model} is ready"
     return "AI mode is off"
+
+
+def explain_refusal(reason):
+    """A refusal, with why it cannot be overridden where that is by design."""
+    if "research campaign" in reason:
+        return (f"{reason}. Research campaign runs are never paused or stopped, by design; "
+                "try again when it has finished")
+    if "gaming mode is on" in reason:
+        return f"{reason}; it must end first (its Stop button, or homelab-gaming off on the gateway)"
+    return reason
 
 
 def cmd_list(gw):
@@ -237,7 +248,7 @@ def cmd_status(gw):
     for j in st.get("paused", []):
         print(f"research job {j.get('id')} ({j.get('name')}): {j.get('action')} by AI mode")
     if st.get("refused"):
-        print(f"last refusal: {st['refused']}")
+        print(f"last refusal: {explain_refusal(st['refused'])}")
     return 0
 
 
@@ -263,14 +274,17 @@ def wait_for(gw, asked_at, want, keep=True, holder=None):
             if holder and st.get("phase", "off") != "off":
                 holder.saw_on = True
             if want == "serving" and st.get("refused_at", 0) >= asked_at - 1 and st.get("phase") == "off":
-                raise Fail(f"AI mode refused: {st.get('refused')}")
+                raise Fail(f"cannot start AI mode: {explain_refusal(st.get('refused', ''))}")
             text = describe(st)
             if text != last:
                 print(style(text, DIM, sys.stderr), file=sys.stderr)
                 last = text
             if st.get("phase") == want:
                 return st
-            if want == "serving" and st.get("phase") == "off" and time.time() > asked_at + 90:
+            # While the gateway checks the model's files, AI mode is not on yet (nothing
+            # is paused); that can take minutes. Only an "off" with no check is a failure.
+            if want == "serving" and st.get("phase") == "off" and not st.get("checking") \
+                    and time.time() > asked_at + 120:
                 raise Fail("AI mode did not start; `ai status` says why")
             time.sleep(3)
     except KeyboardInterrupt:
