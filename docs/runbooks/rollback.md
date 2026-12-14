@@ -22,12 +22,13 @@ Changes of 2026-12-14 ([ADR-0014](../decisions/0014-ai-mode-on-the-gpu-gateway.m
 
 | Change | Undo |
 |---|---|
-| AI mode on the gateway (the switch, its timer, the server unit, the `ai` command) | `sudo homelab-ai off`; `sudo systemctl disable --now homelab-ai-tick.timer`; take the gateway out of the `ai` group and the play out of `site.yml`; then remove `/usr/local/sbin/homelab-ai*`, `/usr/local/bin/ai`, `/etc/systemd/system/homelab-ai-*`, `/etc/homelab-ai`, `/etc/logrotate.d/homelab-ai` and `sudo systemctl daemon-reload` |
+| AI mode on the gateway (the switch, its timer and request watcher, the gateway, the server unit, the bridge, `ai`) | `sudo homelab-ai off`; `sudo systemctl disable --now homelab-ai-gateway homelab-ai-request.path homelab-ai-tick.timer`; take the gateway out of the `ai` group and the play out of `site.yml`; then remove `/usr/local/sbin/homelab-ai*`, `/usr/local/bin/ai`, `/usr/local/bin/homelab-ai-bridge`, `/usr/local/lib/homelab-ai-gateway.py`, `/etc/systemd/system/homelab-ai-*`, `/etc/homelab-ai`, `/etc/tmpfiles.d/homelab-ai.conf`, `/etc/logrotate.d/homelab-ai`, and `sudo systemctl daemon-reload` |
 | llama.cpp built on the gateway | `sudo rm -r /opt/homelab-ai /var/lib/homelab-ai`; the build tools (`build-essential`, `cmake`, `git`) were already installed |
-| The user `llm` and the group `ai-clients` | `sudo userdel llm && sudo groupdel ai-clients` |
-| The temp drive in `/etc/fstab` | remove its line (mount point `/mnt/temp_drive`) and `sudo umount /mnt/temp_drive`; the models on it stay |
+| The users `llm` and `aigw`, the group `ai-clients` | `sudo userdel llm && sudo userdel aigw && sudo groupdel ai-clients` |
+| The temp drive in `/etc/fstab` | remove its line (mount point `/mnt/temp_drive`) and `sudo umount /mnt/temp_drive`; the models and `ai-logs` on it stay |
+| The conversation log | `/mnt/temp_drive/ai-logs` (the owner's records; delete only on purpose) |
+| The first design's API key and TCP settings (removed the same day) | not to be restored: nothing reads them |
 | Gaming mode refuses while AI mode is on | remove the `GPU_LOCK` and `AI_ACTIVE` lines from `roles/gaming/templates/homelab-gaming.j2` and `gaming_ai_active_file` from its defaults, then apply with `--tags gaming` |
-| Published port 8447 (once added) | remove it from `router_tailscale_serve`, then on the gateway `sudo tailscale serve --https=8447 off` |
 
 With Ansible, a rollback is a revert commit followed by a deploy in `apply`
 mode; use `--check` first to see exactly what will change back.

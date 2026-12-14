@@ -262,7 +262,7 @@ What runs by itself, and what is a person's job. Details and trade-offs:
 | Any time | What each machine still needs: a waiting reboot, pending and held updates, the last unattended run | `make patch-status` (read-only) |
 | Any time | Drift: does every machine still match the code? | `make check`, or deploy in `check` mode: expect `changed=0` |
 | When playing | Start and Stop on Grafana's Gaming dashboard; games added through RomM; it stops by itself 15 minutes after the last stream | [gaming runbook](docs/runbooks/gaming.md) |
-| When using the local AI | `ai on` (it waits for the research jobs on the gateway, or `--now` requeues them), then `ai "question"`, the chat page or Odysseus; it stops by itself 30 minutes after the last request | [AI mode runbook](docs/runbooks/ai-mode.md) |
+| When using the local AI | `ai list`, then `ai <model>` from any machine with SSH to the gateway (it waits for the research jobs there, or `--now` requeues them); it stops by itself 30 minutes after the last request; every turn is logged on the models' disk | [AI mode runbook](docs/runbooks/ai-mode.md) |
 | By hand | Gateway reboots (it routes the lab and runs training outside Slurm); non-security updates (`apt upgrade`; 24 to 35 waiting per machine on 2026-11-23); the held NVIDIA and Kubernetes packages | owner |
 
 Not managed by Ansible yet, so set up and updated by hand: the Docker Compose
@@ -345,8 +345,8 @@ Commands and results: [verification](docs/verification.md).
 - [ ] An off-site copy of the backups (a USB drive kept elsewhere, receiving `restic copy`)
 - [x] No RSA in anything the lab trusts (SSH, apt signing keys), and container images pinned by digest (2026-11-30)
 - [x] Gaming mode: the GPU lent to an unprivileged games container from a Grafana button, research paused and given back (2026-12-01)
-- [x] AI mode: the GPU and memory lent to a local model server that can reach nothing but localhost, research drained and given back (built 2026-12-14)
-- [ ] AI mode published to the tailnet (port 8447), measured, and given Start/Stop buttons on Grafana
+- [x] AI mode: the GPU lent to a local model with no network, used from a terminal over SSH; tools run on the person's machine and every action waits for a yes; every turn logged (built 2026-12-14)
+- [ ] AI mode measured with the first model, and given Start/Stop buttons on Grafana
 - [ ] The "back to the menu" controller combination in the PS2, GameCube, Wii, DS and PSP emulators, tested with a controller
 - [ ] The tailnet rule for a TV box, before the first one joins ([gaming runbook](docs/runbooks/gaming.md#a-tv-box-on-the-tailnet))
 - [ ] The watchdog repeats "Monitoring is still down" until it is back ([PM-005](docs/postmortems/pm-005-prometheus-stopped-after-a-reboot.md))

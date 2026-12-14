@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Relay one `ai` request from SSH to the AI mode gateway (ADR-0014).
+
+Managed by Ansible (ai role). `ai` on another machine runs this over SSH
+(`ssh <gateway> homelab-ai-bridge`); on this machine it runs it directly. It
+tells the gateway where the SSH connection came from (SSH_CONNECTION), so the
+log names the device, then passes bytes both ways until the gateway is done.
+It can reach nothing but the gateway's socket, which only the ai-clients group
+may open.
+"""
+import json
+import os
+import socket
+import sys
+import threading
+
+# Tests may point it elsewhere; it can only reach a socket the user may already open.
+SOCKET = os.environ.get("AI_GATEWAY_SOCKET", "/run/homelab-ai/gateway.sock")
+
+
+def pump_in(sock):
+    """The request, from SSH to the gateway; then say it is complete."""
+    try:
+        while True:
+            data = sys.stdin.buffer.read1(65536)
+            if not data:
+                break
+            sock.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            sock.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def main():
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.connect(SOCKET)
+    except OSError as err:
+        reason = "AI mode is not installed or its gateway is stopped" if err.errno == 2 else err.strerror
+        print(json.dumps({"type": "error", "message": f"cannot reach the AI gateway: {reason}"}), flush=True)
+        return 1
+    header = {"ssh_connection": os.environ.get("SSH_CONNECTION", "")}
+    sock.sendall((json.dumps(header) + "\n").encode())
+    threading.Thread(target=pump_in, args=(sock,), daemon=True).start()
+    out = sys.stdout.buffer
+    while True:
+        data = sock.recv(65536)
+        if not data:
+            break
+        out.write(data)
+        out.flush()
+    sock.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

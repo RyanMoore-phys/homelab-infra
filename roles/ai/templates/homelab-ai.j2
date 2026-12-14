@@ -10,7 +10,9 @@
 #   homelab-ai off [why]           stop the server, give the machine back to Slurm
 #   homelab-ai tick                every minute: start once the jobs have ended,
 #                                  stop when idle or when the server stopped,
-#                                  publish metrics
+#                                  publish the state, metrics and device names
+#   homelab-ai request             act on the gateway's request file ("on [--now]
+#                                  <model>" or "off"), written for `ai` on any device
 #   homelab-ai status              print the state
 #   homelab-ai models              list the models and whether they are checked
 #
@@ -25,8 +27,11 @@ TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
 MODELS_DIR="{{ ai_models_dir }}"
 MODEL_CONF=/etc/homelab-ai/models
 DEFAULT_MODEL="{{ ai_default_model }}"
-KEY_FILE=/etc/homelab-ai/api-key
-PORT="{{ ai_port }}"
+# The server listens on this socket only; it has no network at all.
+MODEL_SOCKET="{{ ai_model_socket }}"
+# What the gateway reads (it may not run anything itself) and where it asks.
+PUBLIC="{{ ai_public_state_dir }}"
+REQUEST="{{ ai_request_dir }}/request"
 UNIT_PREFIX=homelab-ai-server@
 # The two overrides exist for tests only.
 NEED_MB=${HOMELAB_AI_NEED_MB:-{{ ai_memory_needed_mb }}}
@@ -134,7 +139,9 @@ verify_model() {
     marker="$STATE/verified/${rel//\//_}"
     if [ -f "$marker" ] && [ "$(cat "$marker")" = "$stamp" ]; then continue; fi
     say "checking $rel against its published SHA-256 (once; minutes for a large file)"
+    echo "$name" > "$STATE/checking"; write_state
     actual=$(nice -n 10 ionice -c3 sha256sum "$path" | cut -d' ' -f1)
+    rm -f "$STATE/checking"
     if [ "$actual" != "$sum" ]; then say "$rel does NOT match its published SHA-256"; return 1; fi
     echo "$stamp" > "$marker"
     log "$rel matches its published SHA-256"
@@ -225,13 +232,9 @@ do_off() {
   write_metrics
 }
 
-# The server's own counters (needs the API key; /health does not).
-server_metrics() {
-  local key
-  key=$(head -n 1 "$KEY_FILE" 2>/dev/null) || return 1
-  printf 'header = "Authorization: Bearer %s"\n' "$key" \
-    | curl -sf --max-time 5 -K - "http://127.0.0.1:$PORT/metrics"
-}
+# The server's own counters and health, over its socket.
+server_get() { curl -sf --max-time 5 --unix-socket "$MODEL_SOCKET" "http://localhost$1"; }
+server_metrics() { server_get /metrics; }
 
 check_idle() {
   local m busy total last t idle
@@ -259,7 +262,7 @@ do_tick() {
         if ! systemctl is-active --quiet "$(unit "$name")"; then
           do_off "the model server stopped ($(systemctl show -p Result --value "$(unit "$name")" 2>/dev/null))"
         else
-          if [ "$(phase)" = starting ] && curl -sf -o /dev/null --max-time 5 "http://127.0.0.1:$PORT/health"; then
+          if [ "$(phase)" = starting ] && server_get /health > /dev/null; then
             echo serving > "$STATE/phase"; say "serving $name"
           fi
           check_idle
@@ -268,12 +271,15 @@ do_tick() {
   else
     undrain
   fi
+  write_devices
   write_metrics
+  write_state jobs
 }
 
 label() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n'; }
 
 write_metrics() {
+  write_state
   [ -d "$TEXTFILE_DIR" ] || return 0
   local tmp active=0 since=0 waiting=0 idle=0 refused_at=0 p
   p=$(phase)
@@ -317,6 +323,93 @@ write_metrics() {
   mv "$tmp" "$TEXTFILE_DIR/homelab_ai.prom"
 }
 
+# The state, for the gateway (and so for `ai` on any device): a JSON file it may read.
+# The list of jobs on this machine comes with "jobs" (the minute tick) or while AI mode is on.
+write_state() {
+  mkdir -p "$PUBLIC"
+  local tmp jobs=""
+  if [ -e "$STATE/active" ] || [ "${1:-}" = jobs ]; then jobs=$(jobs_here); fi
+  tmp=$(mktemp "$PUBLIC/.state.XXXXXX")
+  STATE="$STATE" MODEL_CONF="$MODEL_CONF" MODELS_DIR="$MODELS_DIR" DEFAULT_MODEL="$DEFAULT_MODEL" \
+  IDLE_S="$IDLE_S" PHASE="$(phase)" JOBS="$jobs" python3 - > "$tmp" <<'PY'
+import glob, json, os, re, time
+env, state = os.environ, os.environ["STATE"]
+def read(name, default=""):
+    try:
+        with open(os.path.join(state, name)) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+def conf(path, key):
+    with open(path) as f:
+        m = re.search(r'^%s="(.*)"$' % key, f.read(), re.M)
+    return m.group(1) if m else ""
+models = []
+for path in sorted(glob.glob(os.path.join(env["MODEL_CONF"], "*.env"))):
+    name, checked = os.path.basename(path)[:-4], True
+    for item in conf(path, "AI_FILES").split():
+        rel, _, sha = item.partition(":")
+        marker = os.path.join(state, "verified", rel.replace("/", "_"))
+        try:
+            st = os.stat(os.path.join(env["MODELS_DIR"], rel))
+            with open(marker) as f:
+                ok = f.read().strip() == "%d %d %s" % (st.st_size, int(st.st_mtime), sha)
+        except OSError:
+            ok = False
+        checked = checked and ok
+    models.append({"name": name, "checked": checked, "default": name == env["DEFAULT_MODEL"]})
+active = os.path.exists(os.path.join(state, "active"))
+idle_since = read("idle_since")
+print(json.dumps({
+    "phase": env["PHASE"] if active else "off",
+    "model": read("model") if active else "",
+    "since": int(read("active") or 0),
+    "checking": read("checking") or None,
+    "jobs": [dict(zip(("id", "name"), line.split("|", 1))) for line in env["JOBS"].splitlines() if line],
+    "idle_minutes": (int(time.time()) - int(idle_since)) // 60 if active and idle_since else None,
+    "idle_limit_minutes": int(env["IDLE_S"]) // 60,
+    "refused": read("refused"), "refused_at": int(read("refused_at") or 0),
+    "models": models, "updated": int(time.time()),
+}))
+PY
+  chmod 0644 "$tmp"
+  mv "$tmp" "$PUBLIC/state.json"
+}
+
+# Tailnet addresses and device names, so the log names the device a request came from.
+write_devices() {
+  mkdir -p "$PUBLIC"
+  local tmp
+  tmp=$(mktemp "$PUBLIC/.devices.XXXXXX")
+  if tailscale status --json 2>/dev/null | python3 -c 'import json, sys
+s = json.load(sys.stdin)
+out = {}
+for node in [s.get("Self") or {}] + list((s.get("Peer") or {}).values()):
+    name = (node.get("DNSName") or "").split(".")[0] or node.get("HostName", "")
+    for ip in node.get("TailscaleIPs") or []:
+        out[ip] = name
+print(json.dumps(out))' > "$tmp"; then
+    chmod 0644 "$tmp"; mv "$tmp" "$PUBLIC/devices.json"
+  else
+    rm -f "$tmp"
+  fi
+}
+
+# The gateway's request: "on [--now] <model>" or "off ...". Read once, then removed;
+# only lower-case letters, digits, dots, dashes, underscores and spaces are kept.
+do_request() {
+  [ -f "$REQUEST" ] || return 0
+  local line words
+  line=$(head -c 200 "$REQUEST" | head -n 1 | tr -cd 'a-z0-9._ -')
+  rm -f "$REQUEST"
+  read -r -a words <<< "$line"
+  case "${words[0]:-}" in
+    on) log "request from a device: ${words[*]}"; (do_on "${words[@]:1}") ;;
+    off) log "request from a device: off"; do_off "asked from a device" ;;
+    *) log "ignored a request that was neither on nor off" ;;
+  esac
+}
+
 do_status() {
   local p
   p=$(phase)
@@ -355,8 +448,8 @@ mkdir -p "$STATE"
 case "${1:-}" in
   status) do_status; exit 0 ;;
   models) do_models; exit 0 ;;
-  on|off|tick) ;;
-  *) echo "usage: homelab-ai on [--now] [model]|off [why]|tick|status|models" >&2; exit 2 ;;
+  on|off|tick|request) ;;
+  *) echo "usage: homelab-ai on [--now] [model]|off [why]|tick|request|status|models" >&2; exit 2 ;;
 esac
 exec 9> /run/lock/homelab-ai.lock
 flock -w 300 9 || { log "busy: another run held the lock for 5 minutes"; echo "busy: try again in a few minutes" >&2; exit 1; }
@@ -365,4 +458,5 @@ case "$cmd" in
   on) do_on "$@" ;;
   off) do_off "${1:-requested}" ;;
   tick) do_tick ;;
+  request) do_request ;;
 esac

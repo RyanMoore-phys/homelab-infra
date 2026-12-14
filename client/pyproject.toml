@@ -1,0 +1,21 @@
+# ai: the homelab's local AI from any terminal (ADR-0014). One file, standard
+# library only. Install on any machine that has SSH to the gateway:
+#   pipx install "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirectory=client"
+# Upgrade: pipx upgrade homelab-ai. The gateway gets the same file from the ai role.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homelab-ai"
+version = "0.1.0"
+description = "ai: use the homelab's local AI from a terminal"
+requires-python = ">=3.9"
+dependencies = []
+license = {text = "MIT"}
+
+[project.scripts]
+ai = "homelab_ai:main"
+
+[tool.setuptools]
+py-modules = ["homelab_ai"]

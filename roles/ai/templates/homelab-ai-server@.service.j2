@@ -2,26 +2,25 @@
 # The model server for AI mode, one model per instance (%i = the model's name).
 # Never started at boot: only homelab-ai starts and stops it.
 #
-# It listens on this machine only; `tailscale serve` publishes it to the tailnet.
-# It may reach no network address but this machine's own (IPAddressDeny), runs as
-# its own user with no capabilities, sees the models read-only, and of the
-# devices only the GPU's.
+# It has no network at all (PrivateNetwork): it listens on a Unix socket that
+# only the gateway may open, and it can reach nothing, in the lab or outside.
+# It runs as its own user with no capabilities, sees the models read-only, of
+# the devices only the GPU's, and serves no web page.
 [Unit]
-Description=AI mode: local model server for %i (this machine only)
+Description=AI mode: local model server for %i (no network; gateway only)
 RequiresMountsFor={{ ai_models_dir }}
 
 [Service]
 Type=exec
 User={{ ai_user }}
 Group={{ ai_user }}
-EnvironmentFile=/etc/homelab-ai/server.env
 EnvironmentFile=/etc/homelab-ai/models/%i.env
-LoadCredential=api-key:/etc/homelab-ai/api-key
+RuntimeDirectory={{ ai_model_socket | dirname | basename }}
+RuntimeDirectoryMode=0750
 ExecStart={{ ai_install_dir }}/current/bin/llama-server \
-  --host 127.0.0.1 --port {{ ai_port }} \
+  --host {{ ai_model_socket }} \
   --offline \
-  --api-key-file %d/api-key \
-  --cors-origins ${AI_CORS_ORIGINS} \
+  --no-webui \
   --metrics \
   --alias %i \
   --model ${AI_MODEL} $AI_ARGS
@@ -33,10 +32,10 @@ TimeoutStopSec=30
 MemoryMax={{ ai_memory_max }}
 OOMScoreAdjust=500
 
-# No network but this machine's own.
+# No network at all: only its own Unix socket.
+PrivateNetwork=true
 IPAddressDeny=any
-IPAddressAllow=localhost
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictAddressFamilies=AF_UNIX
 
 # Only the GPU's devices.
 DevicePolicy=closed
@@ -62,4 +61,5 @@ RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
 SystemCallArchitectures=native
-UMask=0077
+# The socket: the server's group (the gateway is in it) may connect.
+UMask=0007

@@ -1,7 +1,8 @@
 ---
 # AI mode on the gateway (ADR-0014): a local language-model server that only the
-# switch (homelab-ai) starts, after this machine's Slurm work has ended. Nothing
-# here starts the server; it never runs at boot.
+# switch (homelab-ai) starts, after this machine's Slurm work has ended, and a
+# gateway that is the only way to it. Neither has any network: devices reach
+# the gateway over SSH (homelab-ai-bridge), and the gateway logs every turn.
 
 - name: Check that the CUDA compiler is installed
   ansible.builtin.stat:
@@ -20,20 +21,24 @@
     name: [build-essential, cmake, git, curl, slurm-client]
     state: present
 
-- name: Make the model server's user
+- name: Make the model server's and the gateway's users
   ansible.builtin.user:
-    name: "{{ ai_user }}"
+    name: "{{ item }}"
     system: true
     shell: /usr/sbin/nologin
     create_home: false
+  loop:
+    - "{{ ai_user }}"
+    - "{{ ai_gateway_user }}"
+  register: ai_users
 
-- name: Make the group that may read the API key
+- name: Make the group that may use the AI
   ansible.builtin.group:
     name: "{{ ai_client_group }}"
     system: true
   register: ai_group
 
-- name: Let the owner use `ai` on this machine
+- name: Let the owner use the AI from any device (over SSH) and on this machine
   ansible.builtin.user:
     name: "{{ item }}"
     groups: "{{ ai_client_group }}"
@@ -68,6 +73,31 @@
     state: mounted
   when: ai_models_device_uuid | length > 0
 
+# Only the gateway writes here; the owner (ai-clients) may read.
+- name: Make the conversation log's folder on the models' disk
+  ansible.builtin.file:
+    path: "{{ ai_conversation_log_dir }}"
+    state: directory
+    owner: "{{ ai_gateway_user }}"
+    group: "{{ ai_client_group }}"
+    mode: "0750"
+  when: not (ansible_check_mode and (ai_group is changed or ai_users is changed))
+
+# The two folders in /run the gateway and the switch share: the state the
+# switch publishes (the gateway reads it) and the gateway's requests (the switch
+# reads them). systemd recreates them at every boot.
+- name: Keep the shared folders across reboots
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/homelab-ai.conf
+    content: |
+      # Managed by Ansible (ai role).
+      d {{ ai_public_state_dir }} 0755 root root -
+      d {{ ai_request_dir }} 0700 {{ ai_gateway_user }} {{ ai_gateway_user }} -
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Create the shared folders
+
 # --- llama.cpp ----------------------------------------------------------------
 - name: Check whether this llama.cpp release is already built
   ansible.builtin.stat:
@@ -92,30 +122,6 @@
     quiet: true
   when: not ai_installed.stat.exists and not ansible_check_mode
 
-- name: Fetch the release's chat page (pinned by its published SHA-256)
-  ansible.builtin.get_url:
-    url: "{{ ai_llama_ui_url }}"
-    dest: "{{ ai_build_dir }}/llama-{{ ai_llama_release }}-ui.tar.gz"
-    checksum: "sha256:{{ ai_llama_ui_sha256 }}"
-    mode: "0600"
-  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_dirs is changed)
-
-- name: Make the chat page's folder in the source
-  ansible.builtin.file:
-    path: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist"
-    state: directory
-    mode: "0755"
-  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_src is changed)
-
-- name: Unpack the chat page where the build embeds it from
-  ansible.builtin.unarchive:
-    src: "{{ ai_build_dir }}/llama-{{ ai_llama_release }}-ui.tar.gz"
-    dest: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist"
-    remote_src: true
-    extra_opts: [--strip-components=1]
-    creates: "{{ ai_build_dir }}/src-{{ ai_llama_release }}/ui/apps/chat/dist/index.html"
-  when: not ai_installed.stat.exists and not (ansible_check_mode and ai_src is changed)
-
 - name: Write the build script
   ansible.builtin.template:
     src: homelab-ai-build.j2
@@ -125,7 +131,7 @@
     mode: "0755"
 
 # A transient unit: no network (the build downloads nothing), low CPU and disk
-# priority, and its own memory limit. The first build takes a long while.
+# priority, and its own memory limit. The first build took 26 minutes.
 - name: Build llama-server (once per release)
   ansible.builtin.command:
     argv:
@@ -153,51 +159,16 @@
     state: link
   when: not ansible_check_mode or ai_installed.stat.exists
 
-# --- Settings and the API key -------------------------------------------------
-- name: Make the API key (once, on this machine)
-  ansible.builtin.shell:
-    cmd: >-
-      set -o pipefail && umask 027 && openssl rand -hex 32 > /etc/homelab-ai/api-key
-      && chgrp {{ ai_client_group }} /etc/homelab-ai/api-key
-    executable: /bin/bash
-    creates: /etc/homelab-ai/api-key
-  no_log: true
-  when: not ansible_check_mode
-
-# Browsers may call the server only from its own published page. The tailnet
-# name is read here, never stored in the repository.
-- name: Read this machine's tailnet name
-  ansible.builtin.command: tailscale status --json
-  register: ai_ts_status
-  changed_when: false
-  check_mode: false
-
-- name: Write the server's settings
-  vars:
-    ai_origin: >-
-      https://{{ (ai_ts_status.stdout | from_json).Self.DNSName | regex_replace('\.$', '') }}:{{ ai_serve_port }}
-  ansible.builtin.copy:
-    dest: /etc/homelab-ai/server.env
-    content: |
-      # Managed by Ansible (ai role).
-      # The page the server's chat page is published at (tailscale serve).
-      AI_CORS_ORIGINS="{{ ai_origin }}"
-    owner: root
-    group: root
-    mode: "0644"
-  when: not (ansible_check_mode and ai_dirs is changed)
-
-- name: Write the settings `ai` uses on this machine
-  ansible.builtin.copy:
-    dest: /etc/homelab-ai/client.env
-    content: |
-      # Managed by Ansible (ai role). Read by `ai` on this machine.
-      AI_URL=http://127.0.0.1:{{ ai_port }}
-      AI_KEY_FILE=/etc/homelab-ai/api-key
-    owner: root
-    group: root
-    mode: "0644"
-  when: not (ansible_check_mode and ai_dirs is changed)
+# --- Settings -----------------------------------------------------------------
+# The first version (2026-12-14) served over TCP with an API key; neither exists now.
+- name: Remove the first version's API key and TCP settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/homelab-ai/api-key
+    - /etc/homelab-ai/server.env
+    - /etc/homelab-ai/client.env
 
 # AI_FILES: every file of the model and its published SHA-256, "file:sha256 ...".
 - name: Write each model's settings
@@ -218,15 +189,40 @@
     label: "{{ item.name }}"
   when: not (ansible_check_mode and ai_dirs is changed)
 
-# --- The server's unit, the switch and its timer ------------------------------
-- name: Write the model server's unit
-  ansible.builtin.template:
-    src: homelab-ai-server@.service.j2
-    dest: /etc/systemd/system/homelab-ai-server@.service
+- name: Write the gateway's settings
+  ansible.builtin.copy:
+    dest: /etc/homelab-ai/gateway.env
+    content: |
+      # Managed by Ansible (ai role). Read by homelab-ai-gateway.
+      SOCKET={{ ai_gateway_socket }}
+      STATE_FILE={{ ai_public_state_dir }}/state.json
+      DEVICES_FILE={{ ai_public_state_dir }}/devices.json
+      REQUEST_FILE={{ ai_request_dir }}/request
+      MODEL_SOCKET={{ ai_model_socket }}
+      LOG_DIR={{ ai_conversation_log_dir }}
+      CLIENT_GROUP={{ ai_client_group }}
     owner: root
     group: root
     mode: "0644"
-  notify: Reload systemd
+  notify: Restart the gateway
+  when: not (ansible_check_mode and ai_dirs is changed)
+
+# --- Programs -----------------------------------------------------------------
+- name: Install the gateway, the bridge and the `ai` command
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - {src: homelab-ai-gateway.py, dest: /usr/local/lib/homelab-ai-gateway.py}
+    - {src: homelab-ai-bridge, dest: /usr/local/bin/homelab-ai-bridge}
+    # The same file every other machine installs with pip (client/ in this repository).
+    - {src: "{{ playbook_dir }}/../client/homelab_ai.py", dest: /usr/local/bin/ai}
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart the gateway
 
 - name: Write the AI mode switch
   ansible.builtin.template:
@@ -236,7 +232,16 @@
     group: root
     mode: "0755"
 
-- name: Write the switch's minute timer
+- name: Write the model server's unit
+  ansible.builtin.template:
+    src: homelab-ai-server@.service.j2
+    dest: /etc/systemd/system/homelab-ai-server@.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Write the gateway's, the requests' and the timer's units
   ansible.builtin.copy:
     dest: "/etc/systemd/system/{{ item.name }}"
     content: "{{ item.content }}"
@@ -244,11 +249,75 @@
     group: root
     mode: "0644"
   loop:
+    - name: homelab-ai-gateway.service
+      content: |
+        # Managed by Ansible (ai role). ADR-0014.
+        # The only way to the model: lists models, asks the switch to start or
+        # stop, passes conversations and logs every turn. No network at all: a
+        # Unix socket in, the model server's Unix socket out.
+        [Unit]
+        Description=AI mode gateway (no network; Unix sockets only)
+
+        [Service]
+        User={{ ai_gateway_user }}
+        Group={{ ai_client_group }}
+        SupplementaryGroups={{ ai_user }}
+        ExecStart=/usr/bin/python3 /usr/local/lib/homelab-ai-gateway.py --env /etc/homelab-ai/gateway.env
+        Restart=on-failure
+        RuntimeDirectory={{ ai_gateway_socket | dirname | basename }}
+        RuntimeDirectoryMode=0750
+        ReadWritePaths=-{{ ai_conversation_log_dir }} {{ ai_request_dir }}
+        UMask=0027
+        PrivateNetwork=true
+        IPAddressDeny=any
+        RestrictAddressFamilies=AF_UNIX
+        NoNewPrivileges=true
+        CapabilityBoundingSet=
+        ProtectSystem=strict
+        ProtectHome=true
+        PrivateTmp=true
+        PrivateDevices=true
+        ProtectKernelTunables=true
+        ProtectKernelModules=true
+        ProtectKernelLogs=true
+        ProtectControlGroups=true
+        ProtectClock=true
+        ProtectHostname=true
+        RestrictNamespaces=true
+        RestrictRealtime=true
+        RestrictSUIDSGID=true
+        LockPersonality=true
+        MemoryDenyWriteExecute=true
+        SystemCallArchitectures=native
+        MemoryMax=256M
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: homelab-ai-request.path
+      content: |
+        # Managed by Ansible (ai role).
+        [Unit]
+        Description=Watch for AI mode requests from the gateway
+
+        [Path]
+        PathExists={{ ai_request_dir }}/request
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: homelab-ai-request.service
+      content: |
+        # Managed by Ansible (ai role).
+        [Unit]
+        Description=Act on an AI mode request (on or off)
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-ai request
     - name: homelab-ai-tick.service
       content: |
         # Managed by Ansible (ai role).
         [Unit]
-        Description=AI mode: start after the jobs end, stop when idle, publish metrics
+        Description=AI mode: start after the jobs end, stop when idle, publish the state
 
         [Service]
         Type=oneshot
@@ -260,7 +329,7 @@
         Description=AI mode, every minute
 
         [Timer]
-        OnBootSec=2min
+        OnBootSec=1min
         OnUnitActiveSec=1min
         AccuracySec=10s
 
@@ -269,12 +338,14 @@
   loop_control:
     label: "{{ item.name }}"
   register: ai_units
+  notify: Restart the gateway
 
-- name: Rotate the AI mode log
+- name: Rotate the AI mode switch's log
   ansible.builtin.copy:
     dest: /etc/logrotate.d/homelab-ai
     content: |
-      # Managed by Ansible (ai role).
+      # Managed by Ansible (ai role). The conversation log is on the models' disk
+      # ({{ ai_conversation_log_dir }}), one file per month, kept.
       {{ ai_log }} {
         monthly
         rotate 12
@@ -286,19 +357,16 @@
     group: root
     mode: "0644"
 
-- name: Install the `ai` command
-  ansible.builtin.copy:
-    src: ai
-    dest: /usr/local/bin/ai
-    owner: root
-    group: root
-    mode: "0755"
-
-# The timer only: the server itself starts only when someone turns AI mode on.
-- name: Start the minute timer
+# The gateway, the request watcher and the timer. The model server itself starts
+# only when someone turns AI mode on.
+- name: Start the gateway, the request watcher and the minute timer
   ansible.builtin.systemd_service:
-    name: homelab-ai-tick.timer
+    name: "{{ item }}"
     state: started
     enabled: true
     daemon_reload: true
+  loop:
+    - homelab-ai-gateway.service
+    - homelab-ai-request.path
+    - homelab-ai-tick.timer
   when: not ansible_check_mode or ai_units is not changed

@@ -184,8 +184,8 @@ all:
       hosts:
         node1: {}
     ai:
-      # The machine with the GPU lends it to a local model server (ADR-0014).
-      # Publish it with router_tailscale_serve: {https_port: 8447, target: "http://127.0.0.1:8790"}
+      # The machine with the GPU lends it to a local model (ADR-0014). Nothing is
+      # published: devices reach it over SSH, and the server has no network.
       hosts:
         gateway:
           # The file system UUID of the disk the models are on (blkid -s UUID -o value /dev/sdX1)

@@ -1,14 +1,18 @@
-# ADR-0014: AI mode lends the gateway's GPU and memory to a local model server
+# ADR-0014: AI mode lends the gateway's GPU to a local model, reached only over SSH
 
-**Status:** Accepted · 2026-12-14 · built; published to the tailnet once ADR-0013's move is finished
+**Status:** Accepted · 2026-12-14 · built; this design not applied yet
 
 ## Context
 The owner wants an "AI section" like gaming mode: stop the research work on the
 gateway and give its whole GPU and memory to a large language model. In the
-owner's words:
-* reach it from this Mac or any tailnet device "through a very easy terminal
-  command", a web page, or Odysseus (a self-hosted AI workspace);
-* "entirely local and not online dependent".
+owner's words, it should:
+* be used from a terminal, "like using claude code on this computer but using
+  the local AI", with `ai list` and `ai <model>`, from this Mac or any tailnet
+  device, installed as "one simple program" kept in this repository;
+* have no web page ("not very secure and just adds to complexity");
+* work with the homelab and this repository, and use the internet, while a
+  hacked server or a prompt-injected model cannot compromise the lab;
+* log every request on the 5.5 TB disk: device, prompt, time, model.
 
 Facts (2026-12-14):
 * The gateway has one GPU (RTX 5050, 8 GB), 15 GiB of RAM and 4 GB of swap. It
@@ -21,142 +25,137 @@ Facts (2026-12-14):
   * it needs about 7 GB of GPU memory and about 10 GB of RAM, so it does not fit
     beside a research job.
 * The models are on a 6 TB spinning disk added for them (the "temp drive").
+* No language model can be made immune to instructions hidden in what it reads
+  (prompt injection). What can be controlled is what a misled model is able to do.
 
 ## Decision
-**AI mode** is a switch on the gateway (`homelab-ai`, root), built like gaming
-mode (ADR-0012):
-1. **It refuses, and says why**, while:
-   * gaming mode is on (each mode refuses while the other is on, through one
-     shared lock);
-   * a research campaign stage runs, or a campaign job (`sw_*`) is on the
-     gateway (gaming mode's rules and settings, reused).
-2. **It checks the model's files against their publishers' SHA-256** before
-   anything is paused. It checks again whenever a file's size or time changes.
-3. **It drains the gateway in Slurm and waits** for the running jobs to end.
-   * `homelab-ai on --now` requeues them instead; each restarts from its
-     beginning later.
-   * Jobs are never suspended: a suspended job keeps its memory, and the model
-     needs it.
-4. **It starts the model server**: llama.cpp's `llama-server`, one model at a
-   time. It offers the OpenAI-compatible API, which Odysseus and most tools
-   speak, and its own chat page.
-5. **It stops** on any of:
-   * `homelab-ai off` (or `ai off`);
-   * 30 minutes without a request (its token counters, read every minute);
-   * the server stopping.
+**Four pieces, each with as little power as it needs:**
 
-   It then undrains the gateway (only if it drained it).
+| Piece | Runs as | Network | Can do |
+|---|---|---|---|
+| Model server (llama.cpp's `llama-server`, built here, pinned by commit) | `llm`, no capabilities | **none** (`PrivateNetwork`); a Unix socket only the gateway may open | read the models (read-only), use the GPU, answer |
+| Gateway (`homelab-ai-gateway`, Python standard library) | `aigw`, no capabilities | **none**; a Unix socket only the `ai-clients` group may open | list models, ask the switch to start or stop, pass conversations with only the fields it allows, write the log |
+| Switch (`homelab-ai`, like `homelab-gaming`) | root | Slurm and Tailscale's status, as before | drain and give back the gateway, start and stop the server, publish the state |
+| `ai` (one Python file, standard library) | the person, on their own machine | SSH to the gateway; public web pages after a yes | run the conversation and the tools |
 
-Every step and every requeued job is logged, and the state is a metric.
+**How a device reaches it: SSH, nothing else.** `ai` runs
+`ssh <gateway> homelab-ai-bridge` (connections are reused). The bridge passes the
+request to the gateway's socket and names the device the SSH connection came
+from. There is no TCP port, no web page and no API key: SSH keys are the access,
+as for everything else in the lab, and the `ai-clients` group decides who may use
+the AI. A new device needs an SSH key on the gateway; that key can be limited to
+the AI alone (`command="homelab-ai-bridge",restrict`).
 
-**Where things run:**
-* **The server** is a systemd unit that only the switch starts, never at boot:
-  * it runs as its own user `llm`, with no capabilities;
-  * it listens on 127.0.0.1 only;
-  * `IPAddressDeny=any` with `IPAddressAllow=localhost`: it can reach no network
-    address but the gateway's own;
-  * it sees the models read-only and, of the devices, only the GPU's;
-  * a memory ceiling leaves the router its share;
-  * it takes an API key made on the gateway (never in the inventory or the
-    repository).
-* **llama.cpp** is built on the gateway from its makers' source, pinned by the
-  release's full commit:
-  * the build itself runs with the network denied, at low priority and in its
-    own memory limit;
-  * it has no HTTPS client (so it cannot download models) and runs with
-    `--offline`;
-  * its chat page is the release's own prebuilt archive, pinned by its published
-    SHA-256.
-* **Published to the tailnet only**, by `tailscale serve`, HTTPS on port 8447
-  (ADR-0003). The server accepts browser calls only from that page.
-* **`ai`**, one Python file using only the standard library:
-  * `ai "question"`, `ai` for a conversation, `ai status`, `ai on`/`ai off`
-    (over SSH);
-  * installed on the gateway; on any other machine, copy the file and give it
-    the address and the key.
-* **Odysseus** runs on the owner's Mac, not on the router. It gets one
-  OpenAI-compatible provider: the published address plus `/v1`, and the key.
+**What the model may do (the person's own machine, in the folder `ai` started in):**
+* on its own: list, read and search files inside that folder; never outside it;
+  never `.git` or tool folders;
+* after the person's yes, each time:
+  * run a command (shown exactly);
+  * create or change a file (shown as a diff);
+  * read a file that looks like a key or private values (`.env`, `*.key`, SSH
+    folders, the real inventory);
+  * fetch a web page (the full address shown);
+* never: fetch a lab, tailnet, local or private address (refused before asking,
+  redirects included); change a secret-looking file; act when nobody is at the
+  keyboard (one-shot `ai -p` declines every action).
 
-## "Entirely local": what needs the internet
-**Nothing the AI does at run time.** The model, the server and every request
-stay inside the lab and the tailnet, and the server cannot call out. The
-internet is needed only:
-* **once**: to download a model, and to fetch and build llama.cpp;
-* **for Tailscale's coordination**: logins, key refresh, the peer list, relays.
+Everything the model reads is passed to it marked as data, not instructions, and
+its instructions say to report instructions it finds instead of following them.
+That lowers the chance of being misled; the approvals are what limit the harm.
 
-With the internet down:
-* **keeps working:**
-  * AI mode on the gateway;
-  * `ai` on the gateway's own keyboard and screen (ADR-0013's way in without
-    the internet);
-  * tailnet devices that stay switched on at home: they reach each other
-    directly with the peer list they hold, and MagicDNS names and the HTTPS
-    certificate already issued keep working;
-  * Odysseus chat to this provider.
-* **may stop until the internet is back:**
-  * a device that reboots, restarts Tailscale or needs a fresh login;
-  * a new device;
-  * anything away from home, or relayed;
-  * renewal of the HTTPS certificate (every 90 days, renewed early).
+**The switch**, as gaming mode (ADR-0012):
+* it refuses while gaming mode, a research campaign stage or a campaign job
+  (`sw_*`) runs, and each mode refuses while the other is on (one shared lock);
+* it checks the model's files against their publishers' SHA-256 before anything
+  is paused;
+* it drains the gateway and waits for the running jobs (`--now` requeues them);
+  jobs are never suspended, because a suspended job keeps the memory the model
+  needs;
+* it stops after 30 minutes without a request, or when the server stops, and
+  undrains.
 
-Three actions in the chat page reach outside: attaching an iPhone HEIC photo
-(it loads a converter from a public CDN), "Share to Hugging Face", and adding
-an outside MCP server. They come from the browser, never from the server.
-Offline they fail, and nothing else is affected.
+The gateway asks it through a request file, as gaming mode's buttons do: the
+gateway cannot run anything itself.
+
+**The log**, on the models' disk (`/mnt/temp_drive/ai-logs/YYYY-MM.jsonl`):
+* one JSON line per turn: time, device (from its tailnet address), user, the
+  client machine's name and folder, model, the new messages, the answer, the
+  model's reasoning, the tool calls it asked for, each approval or refusal with
+  its reason, and the token counts;
+* starts and stops are logged too;
+* written only by the gateway, readable by the owner (`ai-clients`);
+* without the disk, the gateway refuses conversations rather than lose records.
+
+## "Entirely local" and the internet
+* **The AI itself needs no internet**: the server and the gateway have no network
+  at all.
+* **The internet the model can use** is the person's own connection, through
+  `fetch_url` on their machine, one approved address at a time, never toward the
+  lab or the tailnet. Approving each address is also what stops a misled model
+  from smuggling data out in an address.
+* **Needed once:** downloading a model, and fetching and building llama.cpp.
+* **SSH over Tailscale:** devices that stay switched on at home keep reaching the
+  gateway without the internet. A device that reboots during an outage may not,
+  until it is back. The gateway's own keyboard always works.
+
+## If something is compromised
+* **The model server** (a bug in llama.cpp, or a crafted model file): it can
+  reach no network, not even this machine's own ports. It can write nowhere but
+  its socket, holds no key, and cannot open the gateway's socket or the logs.
+* **The gateway:** no network; it can write the log, the request file and its
+  socket, and read the state the switch publishes. A request it writes is cut to
+  letters, digits and a few signs, and the switch accepts only `on [--now] <model>`
+  or `off`.
+* **The model, misled by what it reads:** it can propose. Every command, change
+  and fetch waits for the person, who sees exactly what it would do.
+* **A device's SSH key:** with a restricted key, only the AI; the owner's own
+  keys give a shell, as before.
 
 ## Rationale
 * **Lend, not share**, as for gaming: one GPU and 15 GiB cannot hold a 35B model
   and a research run at once.
-* **Wait by default.** Requeueing throws away up to three runs of progress, the
-  reason gaming mode suspends instead. Suspending cannot work here, because the
-  model needs the memory a suspended job keeps.
-* **llama.cpp's server:**
-  * it runs a model split across GPU and RAM; vLLM and SGLang need the whole
-    model in GPU memory, and 8 GB is too small;
-  * it speaks the API every client knows, and supports this model's separate
-    n-gram table;
-  * it is one binary, pinned by commit.
-* **Localhost plus `tailscale serve`** is the lab's existing pattern: no new
-  firewall port, HTTPS without managing certificates, and the server's network
-  sandbox shows that it talks to nobody.
+* **The tools run where the person is**, as in an agent like Claude Code: on the
+  person's own machine and files, with their own access. The gateway, on the
+  router, runs nothing.
+* **SSH instead of HTTPS:** the access the lab already has and audits, no new port
+  or key to manage, and the device is named by its address. It works without
+  publishing anything on the tailnet.
+* **llama.cpp's server:** it runs a model split across GPU and RAM, speaks the
+  OpenAI API with tool calls, listens on a Unix socket, supports this model's
+  n-gram table, and is one binary pinned by commit.
+* **The Python standard library only:** nothing to install but the file; any
+  machine with Python 3.9 and SSH can use it.
 
 ## Rejected
-* **Ollama** (installed by hand on the gateway earlier, 0.40.13, outside
-  Ansible):
-  * Qwen4 needs 0.40.21 or later;
-  * it hides the GPU/RAM split and the separate n-gram table behind its own
-    model store.
-
+* **A web page** (llama.cpp's own chat page, or Odysseus): more to secure and
+  manage; the owner chose the terminal. The server runs with `--no-webui`, and the
+  next build leaves the page out entirely.
+* **HTTPS on the tailnet with an API key** (the first design, built and replaced
+  the same day): a new port, keys to hand out, and it waited for ADR-0013's move.
+* **The tools on the gateway:** the router would run what a model asks for.
+* **Commands run without asking**, even "read-only" ones: a shell command is never
+  only read-only once a model writes it.
+* **Ollama:** installed by hand on the gateway earlier (0.40.13, outside Ansible),
+  too old for Qwen4, and it hides the GPU/RAM split and the separate n-gram table.
   It is left installed and stopped, untouched.
 * **Suspending jobs, as gaming does:** the model would not fit.
-* **The server in a container:** the NVIDIA container runtime in the request
-  path for one binary. systemd's sandbox gives the same limits with less to
-  explain.
-* **Always on:** it would hold 7 GB of GPU memory and 10 GB of RAM away from
-  research all the time.
-* **Odysseus on the gateway:** a database, a search engine and more services on
-  the router.
-* **Headscale** (a self-hosted Tailscale coordination server), to remove the
-  last internet dependency: a new service that moves every device's login. Not
-  needed while the gateway's keyboard is the offline way in.
-* **A house-network listener for the API:** ADR-0013 lets the gateway's wired
-  port carry only WireGuard and Tailscale.
 
 ## Consequences
 * While AI mode is on, research does not run on the gateway, and waiting can
   delay AI mode by up to a run's length.
 * New on the gateway:
   * llama.cpp built from source;
-  * the user `llm` and the group `ai-clients`;
-  * one service template, one switch and its minute timer;
-  * the `ai` command;
-  * the temp drive in `/etc/fstab` (`nofail`: a missing disk never stops a boot);
-  * one `tailscale serve` port.
-* The model files are not backed up: they can be downloaded again.
-* Speed is unmeasured. The estimate is 8 to 20 tokens a second. The first load
-  from the spinning disk takes a minute or two, and the first `on` with a new
-  model checks its files for a few minutes.
-* The Start/Stop buttons and a Grafana panel, like gaming mode's, are not built
-  yet; AI mode starts from `ai on` or `homelab-ai on`.
+  * the users `llm` and `aigw`, the group `ai-clients`;
+  * the gateway service, the server template, the switch with its timer and
+    request watcher;
+  * the bridge and the `ai` command;
+  * the temp drive in `/etc/fstab` (`nofail`).
+* The conversation log holds everything said to the model. It is not backed up
+  (the disk is not in the backups), and it is the owner's to keep or delete.
+* Speed is unmeasured. The estimate is 8 to 20 tokens a second. The first `on`
+  with a new model checks its files for a few minutes; loading from the spinning
+  disk takes a minute or two.
+* No Start/Stop buttons on Grafana yet; `ai <model>` and `ai off` start and stop
+  it from any device.
 * SkyBot's rule against outside-model weights in its brain (its ADR-016) is
   untouched: this model never feeds a SkyBot brain.

@@ -103,8 +103,7 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | gateway | 8445, 8446/tcp | `tailscale serve`: RomM, the gaming Start/Stop buttons (HTTPS; the buttons' service listens on localhost) | no | yes | no |
 | gateway | 47984, 47989, 48010/tcp; 47998-48000/udp | Sunshine, only while gaming mode is on ([ADR-0012](decisions/0012-gaming-mode-on-the-gpu-gateway.md)) | no (blocked) | yes | no |
 | gateway | 47990/tcp | Sunshine's web page (answers this machine only) | no | refused (403) | no |
-| gateway | 8790/tcp (127.0.0.1 only) | the AI mode model server, only while AI mode is on; it can reach no address but localhost ([ADR-0014](decisions/0014-ai-mode-on-the-gpu-gateway.md)) | no | no | no |
-| gateway | 8447/tcp | `tailscale serve`: the AI mode model server (HTTPS, API key; added once ADR-0013's move is finished) | no | yes | no |
+| gateway | none (Unix sockets) | AI mode: the model server and its gateway have no network at all; devices reach the gateway over SSH (`homelab-ai-bridge`) ([ADR-0014](decisions/0014-ai-mode-on-the-gpu-gateway.md)) | n/a | via SSH | no |
 | gateway | 2586/tcp | ntfy (deny-all; publishers use tokens, the owner a login) | **node1 only** (node2: refused) | yes: the subnet route reaches the lab address ahead of ufw; an anonymous read gets 403 | no |
 | gateway | 6818/tcp | slurmd | **Slurm controller only** | no | no |
 | gateway | 60001-60100/tcp | srun callbacks | not open (multi-node steps start on node0) | no | no |

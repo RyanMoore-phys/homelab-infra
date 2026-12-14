@@ -1,27 +1,34 @@
 ---
 # AI mode on the gateway (ADR-0014). The machine with the lab's GPU lends it,
 # and most of its memory, to a local language-model server, and gives it back
-# to Slurm afterwards. Nothing it runs reaches the internet.
+# to Slurm afterwards. The server has no network at all; the only way to it is
+# the gateway service, which devices reach over SSH and which logs every turn.
 
 # The Slurm node this machine is.
 ai_slurm_node: "{{ inventory_hostname }}"
 
-# Where the mode keeps its state and its log.
+# Where the switch keeps its state and its log.
 ai_state_dir: /var/lib/homelab-ai/state
 ai_log: /var/log/homelab-ai.log
 
-# The model server's own unprivileged user, and the group whose members may
-# read the API key (so `ai` works on this machine's own keyboard and screen).
+# Users and groups:
+# * ai_user runs the model server (no network, no capabilities);
+# * ai_gateway_user runs the gateway (no network either; Unix sockets only);
+# * members of ai_client_group may use the AI (the gateway's socket is theirs).
+#   A device reaches it over SSH as one of these users.
 ai_user: llm
+ai_gateway_user: aigw
 ai_client_group: ai-clients
 ai_client_users: ["{{ ansible_user }}"]
 
-# The server listens on this machine only; `tailscale serve` publishes it to the
-# tailnet over HTTPS on ai_serve_port (an entry in router_tailscale_serve:
-# {https_port: 8447, target: "http://127.0.0.1:8790"}, ADR-0003). Browsers may
-# call it only from that published page.
-ai_port: 8790
-ai_serve_port: 8447
+# The sockets: the server's (only the gateway may open it) and the gateway's
+# (only ai_client_group may open it). No TCP port anywhere.
+ai_model_socket: /run/homelab-ai-server/llama.sock
+ai_gateway_socket: /run/homelab-ai/gateway.sock
+# What the switch publishes for the gateway (state, device names), and where the
+# gateway asks the switch to turn AI mode on or off.
+ai_public_state_dir: /run/homelab-ai-state
+ai_request_dir: /run/homelab-ai-requests
 
 # --- The models' disk ---------------------------------------------------------
 # A spinning disk added for models (the "temp drive"), mounted by its file
@@ -30,6 +37,10 @@ ai_serve_port: 8447
 ai_models_device_uuid: ""
 ai_models_mount: /mnt/temp_drive
 ai_models_dir: /mnt/temp_drive/models
+# The conversation log, on the same disk: one JSON line per turn (time, device,
+# user, model, the prompt, the answer, the tool calls and their approvals), a
+# file per month. Without the disk, the gateway refuses conversations.
+ai_conversation_log_dir: /mnt/temp_drive/ai-logs
 
 # The models AI mode can serve, one at a time. Each file is checked against its
 # publisher's SHA-256 before its first use, and again whenever its size or
@@ -70,14 +81,11 @@ ai_campaign_state_file: "{{ gaming_campaign_state_file | default('') }}"
 ai_gaming_active_file: /var/lib/homelab-gaming/state/active
 
 # --- llama.cpp, built here from its makers' source ----------------------------
-# Pinned by the release's full commit; the build refuses any other. Its chat
-# page is the release's own prebuilt archive, pinned by its published SHA-256, so
-# the build downloads nothing itself (it runs with the network denied).
+# Pinned by the release's full commit; the build refuses any other, and runs with
+# the network denied. Built without its web page (the server serves none).
 ai_llama_repo: https://github.com/ggml-org/llama.cpp.git
 ai_llama_release: b13269
 ai_llama_commit: 467be7e230bcba3ba9464fd6b3e594b3c6ed1beb
-ai_llama_ui_url: https://github.com/ggml-org/llama.cpp/releases/download/b13269/llama-b13269-ui.tar.gz
-ai_llama_ui_sha256: ad1dcef15975d2c4015f5053d978dc0492e435dea2946a98e9fceb10aae9f54d
 ai_build_dir: /var/lib/homelab-ai/build
 ai_install_dir: /opt/homelab-ai
 # The CUDA toolkit installed on this machine (not managed by this role), and the

@@ -1,0 +1,3 @@
+# Made by pip when installing from this folder
+build/
+*.egg-info/
