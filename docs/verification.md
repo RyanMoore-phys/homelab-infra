@@ -306,3 +306,4 @@ The same questions, with Qwen4's model file served from the gateway's SSD (n-gra
 | Public pages | `https://example.com/`, `http://example.com/` | fetched |
 | Certificates | wrong name, expired, self-signed, untrusted root (badssl.com) | refused by name on every version; the test site sometimes reset a connection instead (nothing fetched) |
 | Proxy in the environment | `HTTPS_PROXY` pointing nowhere | not used; the page fetched |
+| Rolled out | the gateway's own copy (`/usr/local/bin/ai`, was 0.1.1) and the owner's Mac (through `install.sh` from GitHub) | 0.1.3 on both; applied with the `ai` tag (the gateway restarted with AI mode off), second dry run changed=0 |
