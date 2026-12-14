@@ -66,17 +66,6 @@
     comment: lab network from {{ item }}
   loop: "{{ lab_mesh_members | difference([inventory_hostname]) }}"
 
-- name: Accept WireGuard from this host's extra peers anywhere on the wire (their key decides)
-  community.general.ufw:
-    rule: allow
-    direction: in
-    interface: "{{ wire_if }}"
-    from_ip: "{{ home_cidr }}"
-    port: "{{ lab_mesh_port | string }}"
-    proto: udp
-    comment: lab network extra peers
-  when: lab_mesh_extra_peers | length > 0
-
 - name: Write the lab network's interface (netplan, systemd-networkd)
   ansible.builtin.template:
     src: 60-lab-mesh.yaml.j2

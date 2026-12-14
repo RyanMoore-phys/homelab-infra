@@ -15,11 +15,6 @@ lab_mesh_port: 51820
 # it, systemd-networkd (group systemd-network) may read it.
 lab_mesh_key_file: /etc/wireguard/lab.key
 lab_mesh_members: "{{ groups['lab_mesh'] }}"
-# Peers that only this host accepts, such as the owner's laptop as a way in when
-# the internet (and with it Tailscale) is down. The laptop makes its own key in
-# its WireGuard app; its address lies outside lab_mesh_cidr, so the nodes never
-# trust it. WireGuard from such a peer is accepted from anywhere on the wire
-# (`home_cidr`): its key decides, not its address.
-#   lab_mesh_extra_peers:
-#     - {name: laptop, pubkey: "<public key>", ip: 203.0.113.200}
-lab_mesh_extra_peers: []
+# No peers outside the lab (owner, 2026-12-14): without Tailscale the way in is
+# the gateway's keyboard and screen, so WireGuard is accepted from the members'
+# wired addresses only.

@@ -30,9 +30,8 @@ can reach the lab.
   Tailscale.
 * **Tailnet**: the gateway advertises the lab network's range instead of the
   house range; nodes keep their own Tailscale as a fallback, through the gateway.
-* **A way in without the internet**: the owner's laptop has a WireGuard key
-  that only the gateway accepts (address outside the lab range, so the nodes
-  never trust it); a keyboard and screen on the gateway are the last resort.
+* **A way in without the internet**: the keyboard and screen on the gateway
+  (owner, 2026-12-14). Day to day every device comes in through Tailscale.
 * **Step 0 (done)**: the gateway leaves through the home router on its one
   wired port, Wi-Fi removed, and forwards only the three nodes.
 
@@ -55,6 +54,10 @@ can reach the lab.
 * **Nodes through the home router directly:** the owner wants the gateway to
   stay the only way out, so a compromised router cannot reach the nodes.
 * **Tailnet Lock:** not now (owner).
+* **A WireGuard key for the laptop, as a way in when Tailscale is down:** the
+  gateway would have to accept WireGuard from the whole house range. The owner
+  prefers the gateway's keyboard and screen (2026-12-14), so the gateway
+  accepts WireGuard only from the three nodes.
 
 ## Consequences
 * **The home router still carries the traffic**: it can see that the lab is
@@ -63,5 +66,7 @@ can reach the lab.
   and no Tailscale until it is back (as before).
 * **Adding a machine** means giving it a WireGuard key and an address
   (inventory) before it can join anything.
-* **The laptop's way in works only at home**: the home router forwards nothing
-  from the internet, by design.
+* **Without Tailscale, the only way in is the gateway's keyboard and screen**:
+  once the wired ports are closed (step 2) they answer nothing but the lab's
+  own WireGuard, so a Tailscale outage like 2026-12-12 cannot be repaired from
+  another device on the house network.

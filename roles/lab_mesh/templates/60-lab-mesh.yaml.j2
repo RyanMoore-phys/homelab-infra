@@ -17,15 +17,3 @@ network:
           endpoint: {{ hostvars[h].wire_ip }}:{{ lab_mesh_port }}
           keepalive: 25
 {% endfor %}
-{% for p in lab_mesh_extra_peers %}
-        - keys:
-            public: {{ p.pubkey }}
-          allowed-ips: [{{ p.ip }}/32]
-{% endfor %}
-{% if lab_mesh_extra_peers | length > 0 %}
-      routes:
-{% for p in lab_mesh_extra_peers %}
-        - to: {{ p.ip }}/32
-          scope: link
-{% endfor %}
-{% endif %}
