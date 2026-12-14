@@ -1,6 +1,6 @@
 # ADR-0014: AI mode lends the gateway's GPU to a local model, reached only over SSH
 
-**Status:** Accepted · 2026-12-14 · built; this design not applied yet
+**Status:** Accepted · 2026-12-14 · applied; not yet run with a model
 
 ## Context
 The owner wants an "AI section" like gaming mode: stop the research work on the

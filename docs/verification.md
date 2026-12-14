@@ -240,3 +240,28 @@ attached; a TV box with its tailnet rule.
 |---|---|---|
 | Alert history | Read-only cache counts and topic grant count, private HTTPS checks from the Mac. | Four alert messages and 241 heartbeats were cached. Retention was 24 hours. One explicit read grant covered the alert topic. The advertised server matched the gateway's tailnet name, its health endpoint returned 200, and anonymous topic history returned 403. The owner confirmed that reconnecting the phone to Tailscale restored its topic history. |
 | GPU node recovery | Checked GPU visibility, active slurmd, NFS and reference driver readability, idle gaming mode before resuming the node through the controller. | The controller reported MIXED and dispatched the first two tasks of array 445. |
+
+## 2026-12-14 · AI mode
+
+[ADR-0014](decisions/0014-ai-mode-on-the-gpu-gateway.md); [AI mode runbook](runbooks/ai-mode.md). Applied with
+`--tags ai` (and `--tags gaming` for its new refusal) while two research jobs ran on the gateway; they were not
+touched. AI mode itself was not turned on: no model has been loaded yet.
+
+| Control | Test | Result |
+|---|---|---|
+| Model files | aria2c's check of each file's published SHA-256, then an independent `sha256sum -c` | both files OK (15,537,914,144 and 21,760,487,616 bytes) |
+| llama.cpp build | built on the gateway from commit `467be7e` in a transient unit with the network denied, 4 GB memory limit, low priority | 26 minutes; the server reports commit `467be7e`; the research jobs kept running |
+| Server sees only what it needs | `llama-server --list-devices` as `llm` with no network, only the GPU's devices, read-only system | the RTX 5050 listed; from the same sandbox, a name lookup fails |
+| Units are sound | `systemd-analyze verify` and `security` on the server and gateway units | no errors; exposure 2.3 and 2.2 ("OK") |
+| Gateway has no network | its network namespace; a request to the internet from it | only `lo`; the name lookup fails |
+| No new port | listening TCP ports before and after the apply | identical |
+| Only `ai-clients` may use it | the bridge run as `nobody` | "Permission denied" at the socket |
+| `ai` from the Mac over SSH | `ai list`, `ai status`, an unknown model, a question with AI mode off | listed the model and the research jobs; clear refusals; about 0.24 s per call once the SSH connection is reused |
+| The first design's API key and TCP settings | `/etc/homelab-ai` after the apply | gone; only the gateway's and the model's settings remain |
+| Idempotent | `make check` with `--tags ai,gaming` | `changed=0` |
+| The switch | 28 scenarios against stand-in Slurm, systemd and curl in a scratch folder: refusals (gaming, campaign stage, `sw_*` job, a bad checksum), waiting, `--now`, start, idle stop, the server dying, a drain left by someone else, requests from the gateway including a hostile line (a command list and a shell substitution after the model's name) | each behaved as intended; the hostile line did nothing |
+| Gateway, bridge and `ai` | 17 scenarios end to end against a stand-in model server: reads in the folder, a read outside it, a secret-looking file, commands and writes approved and declined, lab and tailnet fetches, a start through a request, a refusal, an outside user | reads allowed in the folder only; every action waited for a yes (declined in one-shot mode); lab and tailnet addresses refused before asking; only the allowed fields reached the model; each turn logged with the device, the approvals and the tokens |
+| Gaming refuses while AI mode is on | the gaming switch with AI mode's marker present, against stand-ins | refused with no Slurm call; without the marker it started as before |
+
+Still open: a real model answering, its speed and memory, and the conversation log from a real session.
+

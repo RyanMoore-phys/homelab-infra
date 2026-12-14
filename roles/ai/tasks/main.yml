@@ -83,16 +83,15 @@
     mode: "0750"
   when: not (ansible_check_mode and (ai_group is changed or ai_users is changed))
 
-# The two folders in /run the gateway and the switch share: the state the
-# switch publishes (the gateway reads it) and the gateway's requests (the switch
-# reads them). systemd recreates them at every boot.
-- name: Keep the shared folders across reboots
+# The folder in /run where the switch publishes its state for the gateway; systemd
+# recreates it at every boot. (The gateway's own folders, its socket's and the one
+# it writes requests to, are made by systemd each time the gateway starts.)
+- name: Keep the state folder across reboots
   ansible.builtin.copy:
     dest: /etc/tmpfiles.d/homelab-ai.conf
     content: |
       # Managed by Ansible (ai role).
       d {{ ai_public_state_dir }} 0755 root root -
-      d {{ ai_request_dir }} 0700 {{ ai_gateway_user }} {{ ai_gateway_user }} -
     owner: root
     group: root
     mode: "0644"
@@ -264,9 +263,11 @@
         SupplementaryGroups={{ ai_user }}
         ExecStart=/usr/bin/python3 /usr/local/lib/homelab-ai-gateway.py --env /etc/homelab-ai/gateway.env
         Restart=on-failure
-        RuntimeDirectory={{ ai_gateway_socket | dirname | basename }}
+        # Its socket's folder and the folder it writes requests to (the switch,
+        # as root, reads them); both made by systemd at each start.
+        RuntimeDirectory={{ ai_gateway_socket | dirname | basename }} {{ ai_request_dir | basename }}
         RuntimeDirectoryMode=0750
-        ReadWritePaths=-{{ ai_conversation_log_dir }} {{ ai_request_dir }}
+        ReadWritePaths=-{{ ai_conversation_log_dir }}
         UMask=0027
         PrivateNetwork=true
         IPAddressDeny=any

@@ -16,8 +16,8 @@ pipx install "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirecto
   On macOS, `brew install pipx` first.
 * Upgrade with `pipx upgrade homelab-ai`.
 * The gateway itself has `ai` already; the role installs the same file.
-* If the gateway's SSH name is not `main`, put `AI_HOST=<name>` in
-  `~/.config/homelab-ai/env`.
+* If the gateway's SSH name is not `main`, or your SSH settings give no login
+  name for it, put `AI_HOST=<login>@<name>` in `~/.config/homelab-ai/env`.
 
 The account you reach the gateway as must be in the `ai-clients` group (the owner's
 is). For another person or device, give it an SSH key on the gateway limited to
