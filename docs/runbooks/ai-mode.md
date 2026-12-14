@@ -5,35 +5,37 @@ The gateway lends its GPU and memory to a local language model
 terminal with `ai`, from any machine that can SSH to the gateway. The model server
 and the gateway have no network; every turn is logged on the models' disk.
 
-## Install `ai` on a machine
-Needs Python 3.9 or later and SSH to the gateway (as for any other lab work):
+## Add a laptop (or any machine)
+Three steps, one of them on the laptop:
 
-```bash
-pipx install "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirectory=client"
-```
+1. **Tailnet:** install Tailscale on the laptop and sign it in to the tailnet (the
+   owner's account). The gateway is then reachable by its tailnet name.
+2. **On the laptop**, one download and one command (Python 3.9+, ssh and curl, which
+   macOS and Linux have; no sudo):
 
-* Without pipx, in a small virtual environment of its own (what pipx does; on
-  macOS the system Python's pip is too old for a plain `pip install --user`):
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/RyanMoore-phys/homelab-infra/main/client/install.sh
+   sh install.sh --host <login>@<gateway> --key
+   ```
 
-  ```bash
-  python3 -m venv ~/.local/share/homelab-ai/venv
-  ~/.local/share/homelab-ai/venv/bin/python -m pip install -U pip "git+https://github.com/RyanMoore-phys/homelab-infra.git#subdirectory=client"
-  ln -sf ~/.local/share/homelab-ai/venv/bin/ai ~/.local/bin/ai     # a folder on your PATH
-  ```
+   It installs the single file `~/.local/share/homelab-ai/ai` as `~/.local/bin/ai`,
+   puts `~/.local/bin` on PATH (a copy of the shell's start file is kept as
+   `*.bak-homelab-ai`), writes `~/.config/homelab-ai/env`, makes `~/.ssh/homelab-ai`
+   (a key for the AI alone) and prints the entry for step 3.
+3. **On the admin machine** (this repository), add the printed entry to the gateway's
+   `authorized_keys` in `inventory/hosts.yml`, then `make check LIMIT=<gateway>` and
+   `make apply LIMIT=<gateway>`. The entry's `command:` locks the key to the AI
+   (`command="/usr/local/bin/homelab-ai-bridge",restrict`): no shell, no forwarding,
+   nothing but the AI. Optionally add `from: [<the laptop's tailnet address>]`.
 
-  Upgrade: the same `pip install -U` line.
-* Upgrade with `pipx upgrade homelab-ai`.
-* The gateway itself has `ai` already; the role installs the same file.
-* If the gateway's SSH name is not `main`, or your SSH settings give no login
-  name for it, put `AI_HOST=<login>@<name>` in `~/.config/homelab-ai/env`.
+Then `ai list` on the laptop. A machine whose own SSH key already reaches the gateway
+(the owner's) can leave out `--key`. **Upgrade:** run `sh install.sh` again with the
+same options. **Remove a laptop:** delete its entry and apply (the key files are
+exclusive); on the laptop, delete `~/.local/share/homelab-ai`, `~/.local/bin/ai`,
+`~/.config/homelab-ai` and `~/.ssh/homelab-ai*`.
 
-The account you reach the gateway as must be in the `ai-clients` group (the owner's
-is). For another person or device, give it an SSH key on the gateway limited to
-the AI (in `authorized_keys`):
-
-```text
-command="/usr/local/bin/homelab-ai-bridge",restrict <the device's public key, one line>
-```
+The account named in `<login>` must be in `ai-clients` on the gateway (the owner's
+is). The first connection accepts the gateway's host key; a changed one is refused.
 
 ## Use it
 

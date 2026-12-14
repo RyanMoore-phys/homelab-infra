@@ -1,3 +1,6 @@
 {% for k in authorized_keys if k.user == item %}
-{{ ('from="' ~ (k.from | join(',')) ~ '" ') if (k.from | default([]) | length > 0) else '' }}{{ k.key }}
+{% set opts = [] %}
+{% if k.from | default([]) | length > 0 %}{% set opts = opts + ['from="' ~ (k.from | join(',')) ~ '"'] %}{% endif %}
+{% if k.command | default('') | length > 0 %}{% set opts = opts + ['command="' ~ k.command ~ '"', 'restrict'] %}{% endif %}
+{{ (opts | join(',') ~ ' ') if opts | length > 0 else '' }}{{ k.key }}
 {% endfor %}

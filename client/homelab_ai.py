@@ -28,7 +28,8 @@ is why every action waits for you.
 
 It reaches the gateway over SSH (your own access) and needs nothing but
 Python 3.9 or later and ssh. Settings: ~/.config/homelab-ai/env, KEY=value
-lines: AI_HOST (default main), AI_EFFORT (default low).
+lines: AI_HOST (default main), AI_EFFORT (default low), AI_SSH_KEY (a key for the
+AI alone; install.sh --key makes one).
 Inside a conversation: /clear forgets it, /exit (or Ctrl-D) ends it.
 """
 import difflib
@@ -52,7 +53,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 CONFIG = os.path.expanduser("~/.config/homelab-ai/env")
 LOCAL_BRIDGE = "/usr/local/bin/homelab-ai-bridge"
 EFFORTS = ("off", "low", "high", "xhigh")
@@ -83,7 +84,7 @@ def style(text, code, stream=sys.stdout):
 
 
 def read_settings():
-    conf = {"AI_HOST": "main", "AI_EFFORT": "low"}
+    conf = {"AI_HOST": "main", "AI_EFFORT": "low", "AI_SSH_KEY": ""}
     try:
         with open(CONFIG, encoding="utf-8") as f:
             for line in f:
@@ -93,7 +94,7 @@ def read_settings():
                     conf[key.strip()] = value.strip().strip('"').strip("'")
     except OSError:
         pass
-    for key in ("AI_HOST", "AI_EFFORT"):
+    for key in ("AI_HOST", "AI_EFFORT", "AI_SSH_KEY"):
         if os.environ.get(key):
             conf[key] = os.environ[key]
     return conf
@@ -104,17 +105,22 @@ def read_settings():
 class Gateway:
     """One SSH run of homelab-ai-bridge per request (connections are reused)."""
 
-    def __init__(self, host):
-        self.host = host
+    def __init__(self, host, key=""):
+        self.host, self.key = host, os.path.expanduser(key) if key else ""
 
     def command(self):
         if os.environ.get("AI_BRIDGE"):  # tests: run a bridge directly
             return shlex.split(os.environ["AI_BRIDGE"])
         if os.path.exists(LOCAL_BRIDGE):  # on the gateway itself
             return [LOCAL_BRIDGE]
-        cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+        # A new machine accepts the gateway's host key on first contact (it is reached
+        # over the tailnet); a key that later changes is still refused.
+        cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new"]
+        if self.key:  # a key for the AI alone (install.sh --key)
+            cmd += ["-i", self.key, "-o", "IdentitiesOnly=yes"]
         ssh_dir = os.path.expanduser("~/.ssh")
-        if os.path.isdir(ssh_dir):
+        # Connection sharing, where its socket path fits SSH's limit (104 bytes; %C is 40).
+        if os.path.isdir(ssh_dir) and len(ssh_dir) + len("/homelab-ai-") + 40 < 100:
             cmd += ["-o", "ControlMaster=auto", "-o", f"ControlPath={ssh_dir}/homelab-ai-%C",
                     "-o", "ControlPersist=600"]
         return cmd + [self.host, "homelab-ai-bridge"]
@@ -807,7 +813,7 @@ def main(argv=None):
     if effort not in EFFORTS:
         print(f"ai: --effort takes one of {', '.join(EFFORTS)}", file=sys.stderr)
         return 2
-    gw = Gateway(host)
+    gw = Gateway(host, conf.get("AI_SSH_KEY", ""))
     if words in (["list"], ["status"], ["off"]):
         try:
             return {"list": cmd_list, "status": cmd_status, "off": cmd_off}[words[0]](gw)

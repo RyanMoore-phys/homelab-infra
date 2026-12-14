@@ -75,6 +75,18 @@ ai_models:
     # table. A paused research job keeps its memory; while less than this is free,
     # the newest paused job is requeued.
     memory_mb: 10240
+  # DeepSeek-R1-Distill-Qwen-7B at Q4_K_M: the owner's own conversion with
+  # llama.cpp (2026-10-31) from deepseek-ai's weights beside it on the disk, which
+  # match deepseek-ai's published SHA-256 (both files, checked 2026-12-14). No
+  # publisher's checksum exists for the conversion itself (it matches none of the
+  # published Q4_K_M files); the SHA-256 here is its own, recorded 2026-12-14, so
+  # a changed or damaged file is refused. Small enough to sit wholly in GPU
+  # memory: fast, and pausing research leaves it room.
+  - name: deepseek-r1-7b
+    file: qwen-r1-7b/r1-7b-q4_k_m.gguf
+    sha256: 2ea88c450aa6b0b540781e93de45c33eb9c3ffa3ab43b67c475c94b918eb710d
+    args: --ctx-size 16384 --jinja
+    memory_mb: 3072
 ai_default_model: qwen4-35b-a3b
 
 # Free memory a model needs before it starts (MB), unless its entry says

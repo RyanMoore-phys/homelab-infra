@@ -27,6 +27,7 @@ Changes of 2026-12-14 ([ADR-0014](../decisions/0014-ai-mode-on-the-gpu-gateway.m
 | The users `llm` and `aigw`, the group `ai-clients` | `sudo userdel llm && sudo userdel aigw && sudo groupdel ai-clients` |
 | The temp drive in `/etc/fstab` | remove its line (mount point `/mnt/temp_drive`) and `sudo umount /mnt/temp_drive`; the models and `ai-logs` on it stay |
 | The conversation log | `/mnt/temp_drive/ai-logs` (the owner's records; delete only on purpose) |
+| A laptop's key for the AI (`command:` in authorized_keys, 2026-12-14) | delete its entry and apply; the template change itself renders every existing key as before |
 | Model files on the SSD (2026-12-14) | remove `ssd: true` from the model in `roles/ai/defaults/main.yml`, apply, then `sudo rm -r /var/lib/homelab-ai/models`; the originals stay on the temp drive |
 | The first design's API key and TCP settings (removed the same day) | not to be restored: nothing reads them |
 | Gaming mode refuses while AI mode is on | remove the `GPU_LOCK` and `AI_ACTIVE` lines from `roles/gaming/templates/homelab-gaming.j2` and `gaming_ai_active_file` from its defaults, then apply with `--tags gaming` |
