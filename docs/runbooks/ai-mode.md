@@ -138,6 +138,15 @@ The server and the gateway need none.
 3. `make test`, `make check LIMIT=<gateway>`, then apply.
 4. `ai <name>`.
 
+## Serve a model from the SSD
+The server reads the experts that do not fit in GPU memory again and again; from
+the spinning disk that was slow (1.4 to 6.6 tokens a second, 2026-12-14). Mark the
+model's file `ssd: true` in `ai_models` (Qwen4's is) and apply: the file is copied
+once to `/var/lib/homelab-ai/models` at low priority (about two minutes for 15.5 GB),
+and checked against its SHA-256 at the next start. The apply refuses if the SSD
+would keep less than `ai_ssd_min_free_gb` (20 GB) free. To drop a copy: remove
+`ssd: true`, apply, then `sudo rm` the file there.
+
 ## Tune it
 * **Memory:** llama.cpp sizes the GPU/RAM split itself (`--fit`, on by default).
   To force it, add `--n-cpu-moe <n>` to the model's `args`: the experts of the

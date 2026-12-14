@@ -97,6 +97,76 @@
     mode: "0644"
   notify: Create the shared folders
 
+# --- Model files on the SSD ---------------------------------------------------
+# Each model file marked `ssd: true` is copied once from the models' disk.
+- name: Find the model files served from the SSD
+  ansible.builtin.set_fact:
+    ai_ssd_files: >-
+      {{ ai_ssd_files | default([]) + ([item] + item.extra_files | default([]))
+         | selectattr('ssd', 'defined') | selectattr('ssd') | map(attribute='file') | list }}
+  loop: "{{ ai_models }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: See which SSD copies exist
+  ansible.builtin.stat:
+    path: "{{ ai_ssd_models_dir }}/{{ item }}"
+    get_checksum: false
+  loop: "{{ ai_ssd_files }}"
+  register: ai_ssd_copies
+
+- name: Measure the files still to copy
+  ansible.builtin.stat:
+    path: "{{ ai_models_dir }}/{{ item.item }}"
+    get_checksum: false
+  loop: "{{ ai_ssd_copies.results | rejectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: ai_ssd_sources
+
+- name: Read the SSD's free space
+  ansible.builtin.command: df --output=avail -B1 /var/lib
+  register: ai_ssd_free
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to fill the SSD (it must keep ai_ssd_min_free_gb free)
+  vars:
+    ai_ssd_needed: "{{ ai_ssd_sources.results | map(attribute='stat.size') | map('int') | sum }}"
+    ai_ssd_avail: "{{ ai_ssd_free.stdout_lines[-1] | int }}"
+  ansible.builtin.assert:
+    that: (ai_ssd_avail | int) - (ai_ssd_needed | int) >= ai_ssd_min_free_gb * 1000000000
+    fail_msg: >-
+      Copying {{ (ai_ssd_needed | int / 1e9) | round(1) }} GB of models would leave
+      {{ ((ai_ssd_avail | int - ai_ssd_needed | int) / 1e9) | round(1) }} GB on the SSD, under {{ ai_ssd_min_free_gb }} GB.
+    quiet: true
+
+- name: Make the SSD copies' folders
+  ansible.builtin.file:
+    path: "{{ ai_ssd_models_dir }}/{{ item | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ ai_ssd_files }}"
+  when: not (ansible_check_mode and ai_dirs is changed)
+
+# A partial copy never takes the final name; the switch checks the copy's
+# SHA-256 at the next start.
+- name: Copy the model files to the SSD (once, at low priority)
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      nice -n 10 ionice -c3 cp "{{ ai_models_dir }}/{{ item.item }}" "{{ ai_ssd_models_dir }}/{{ item.item }}.part" &&
+      chmod 0644 "{{ ai_ssd_models_dir }}/{{ item.item }}.part" &&
+      mv "{{ ai_ssd_models_dir }}/{{ item.item }}.part" "{{ ai_ssd_models_dir }}/{{ item.item }}"
+    executable: /bin/bash
+    creates: "{{ ai_ssd_models_dir }}/{{ item.item }}"
+  loop: "{{ ai_ssd_copies.results | rejectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+
 # --- llama.cpp ----------------------------------------------------------------
 - name: Check whether this llama.cpp release is already built
   ansible.builtin.stat:
@@ -177,9 +247,9 @@
     dest: "/etc/homelab-ai/models/{{ item.name }}.env"
     content: |
       # Managed by Ansible (ai role). Read by homelab-ai and the server's unit.
-      AI_MODEL="{{ ai_models_dir }}/{{ item.file }}"
+      AI_MODEL="{{ ai_ssd_models_dir if item.ssd | default(false) else ai_models_dir }}/{{ item.file }}"
       AI_ARGS="{{ item.args | default('') | trim }}"
-      AI_FILES="{% for f in ai_model_files %}{{ f.file }}:{{ f.sha256 }}{{ ' ' if not loop.last }}{% endfor %}"
+      AI_FILES="{% for f in ai_model_files %}{{ ai_ssd_models_dir ~ '/' if f.ssd | default(false) }}{{ f.file }}:{{ f.sha256 }} {% endfor %}"
       AI_MEMORY_MB="{{ item.memory_mb | default(ai_memory_needed_mb) }}"
     owner: root
     group: root

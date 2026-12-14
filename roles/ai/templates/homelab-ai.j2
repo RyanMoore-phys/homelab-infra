@@ -201,7 +201,9 @@ verify_model() {
   local name="$1" item rel sum path stamp marker actual
   mkdir -p "$STATE/verified"
   for item in $(conf "$name" AI_FILES); do
-    rel=${item%%:*}; sum=${item##*:}; path="$MODELS_DIR/$rel"
+    rel=${item%%:*}; sum=${item##*:}
+    # A full path: a copy on the SSD; otherwise a file on the models' disk.
+    case "$rel" in /*) path="$rel" ;; *) path="$MODELS_DIR/$rel" ;; esac
     if [ ! -f "$path" ]; then say "missing model file $path"; return 1; fi
     stamp="$(stat -c '%s %Y' "$path") $sum"
     marker="$STATE/verified/${rel//\//_}"
@@ -558,15 +560,16 @@ do_status() {
 }
 
 do_models() {
-  local f name item rel sum ok marker
+  local f name item rel sum ok marker path
   for f in "$MODEL_CONF"/*.env; do
     [ -e "$f" ] || continue
     name=$(basename "$f" .env); ok=checked
     for item in $(conf "$name" AI_FILES); do
       rel=${item%%:*}; sum=${item##*:}; marker="$STATE/verified/${rel//\//_}"
-      if [ ! -f "$MODELS_DIR/$rel" ]; then ok="missing $rel"; break; fi
+      case "$rel" in /*) path="$rel" ;; *) path="$MODELS_DIR/$rel" ;; esac
+      if [ ! -f "$path" ]; then ok="missing $rel"; break; fi
       # Checked means: this size and time, against this model's own checksum.
-      if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$(stat -c '%s %Y' "$MODELS_DIR/$rel") $sum" ]; then
+      if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$(stat -c '%s %Y' "$path") $sum" ]; then
         ok="not checked yet (checked on first use)"
       fi
     done
