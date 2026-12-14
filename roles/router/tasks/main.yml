@@ -159,6 +159,33 @@
   loop: "{{ router_dns_upstreams }}"
   notify: Restart dnsmasq
 
+- name: Read the routes this host offers the tailnet
+  ansible.builtin.command: tailscale debug prefs
+  register: router_ts_prefs
+  changed_when: false
+  check_mode: false
+  when: router_tailscale_routes | length > 0
+
+- name: Know whether the offered routes differ from the wanted ones
+  ansible.builtin.set_fact:
+    router_ts_routes_have: "{{ (router_ts_prefs.stdout | from_json).AdvertiseRoutes | default([], true) | sort }}"
+  when: router_tailscale_routes | length > 0
+
+# A command does not run in check mode, so the dry run says what it would do.
+- name: Say which routes would change
+  ansible.builtin.debug:
+    msg: "offer {{ router_tailscale_routes | sort | join(', ') }} (now {{ router_ts_routes_have | join(', ') or 'none' }})"
+  when:
+    - router_tailscale_routes | length > 0
+    - router_ts_routes_have != (router_tailscale_routes | sort)
+
+- name: Offer the tailnet these routes (approve a new one in Tailscale's admin console)
+  ansible.builtin.command: "tailscale set --advertise-routes={{ router_tailscale_routes | join(',') }}"
+  when:
+    - router_tailscale_routes | length > 0
+    - router_ts_routes_have != (router_tailscale_routes | sort)
+  changed_when: true
+
 - name: Read what the gateway already publishes on the tailnet
   ansible.builtin.command: tailscale serve status --json
   register: router_serve_status

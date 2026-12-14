@@ -9,6 +9,11 @@ router_block_home_lan: true
 # (2026-12-13: no second port, no managed switch), list the nodes, so no other
 # device on that wire can use this host as its way out.
 router_forward_from: []
+# The address ranges this host offers the tailnet as a subnet router. Empty:
+# leave Tailscale's setting as it is. A new range also has to be approved once
+# in Tailscale's admin console before tailnet devices use it.
+#   router_tailscale_routes: ["203.0.113.0/24"]
+router_tailscale_routes: []
 # dnsmasq answers DNS for the lab only (no DHCP; nodes use static addresses).
 router_dns_upstreams: [1.1.1.1, 8.8.8.8]
 # Lab web services the gateway publishes on the tailnet over HTTPS (tailnet

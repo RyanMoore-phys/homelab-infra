@@ -66,6 +66,28 @@
     comment: lab network from {{ item }}
   loop: "{{ lab_mesh_members | difference([inventory_hostname]) }}"
 
+# Inside the tunnel every packet already carries a member's key, and each
+# member may only use its own address there, so the lab machines trust each
+# other on every port, as they did on the wire.
+- name: Let the lab machines reach each other on every port, through the lab network only
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ lab_mesh_if }}"
+    from_ip: "{{ lab_mesh_cidr }}"
+    comment: lab trust over the lab network
+  when: lab_mesh_ready | bool
+
+- name: Tailnet -> lab network (the gateway routes tailnet devices into it)
+  community.general.ufw:
+    rule: allow
+    route: true
+    interface_in: "{{ firewall_tailscale_if | default('tailscale0') }}"
+    interface_out: "{{ lab_mesh_if }}"
+  when:
+    - lab_mesh_ready | bool
+    - "'router' in group_names"
+
 - name: Write the lab network's interface (netplan, systemd-networkd)
   ansible.builtin.template:
     src: 60-lab-mesh.yaml.j2

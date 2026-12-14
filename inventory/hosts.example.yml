@@ -24,6 +24,7 @@ all:
           mesh_ip: 203.0.113.1          # its address on the lab network
           # mesh_pubkey: "<printed by the first lab_mesh run>"
           wan_if: wlan0
+          router_tailscale_routes: ["203.0.113.0/24"]   # offered to the tailnet; approve new ones in the admin console
           gpu_exporter_port: 9835       # adds a "gpu" scrape target for this host
           node_exporter_retire_units: [node_exporter]   # a hand-installed exporter to replace
           router_tailscale_serve:       # lab web services published on the tailnet
