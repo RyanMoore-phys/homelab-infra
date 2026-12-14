@@ -290,7 +290,7 @@
   loop:
     - {src: homelab-ai-gateway.py, dest: /usr/local/lib/homelab-ai-gateway.py}
     - {src: homelab-ai-bridge, dest: /usr/local/bin/homelab-ai-bridge}
-    # The same file every other machine installs with pip (client/ in this repository).
+    # The same file every other machine installs with client/install.sh.
     - {src: "{{ playbook_dir }}/../client/homelab_ai.py", dest: /usr/local/bin/ai}
   loop_control:
     label: "{{ item.dest }}"

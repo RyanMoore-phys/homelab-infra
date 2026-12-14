@@ -35,6 +35,7 @@ Inside a conversation: /clear forgets it, /exit (or Ctrl-D) ends it.
 import difflib
 import fnmatch
 import html.parser
+import http.client
 import ipaddress
 import json
 import os
@@ -45,6 +46,7 @@ import shutil
 import socket
 import subprocess
 import signal
+import ssl
 import sys
 import threading
 import time
@@ -53,7 +55,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 CONFIG = os.path.expanduser("~/.config/homelab-ai/env")
 LOCAL_BRIDGE = "/usr/local/bin/homelab-ai-bridge"
 EFFORTS = ("off", "low", "high", "xhigh")
@@ -466,6 +468,33 @@ class Html2Text(html.parser.HTMLParser):
         return re.sub(r"\n\s*\n+", "\n\n", re.sub(r"[ \t]+", " ", "".join(self.out))).strip()
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def is_public(addr):
+    """True for a public internet address; an IPv4 address inside IPv6 is judged as IPv4."""
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    elif addr.version == 6 and addr in NAT64:
+        addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+    return addr.is_global
+
+
+def public_addresses(host, port):
+    """Look the name up once; refuse it if any answer is not public; return that answer."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+    except OSError as err:
+        raise Fail(f"cannot resolve {host}: {err}") from None
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0].split("%")[0])
+        if not is_public(addr):
+            raise Fail(f"{host} resolves to a non-public address ({addr}); refused")
+    if not infos:
+        raise Fail(f"cannot resolve {host}")
+    return infos
+
+
 def check_public_url(url):
     """Refuse anything but a public web address (no lab, tailnet or private hosts)."""
     parts = urllib.parse.urlsplit(url)
@@ -476,21 +505,67 @@ def check_public_url(url):
     host = parts.hostname.lower().rstrip(".")
     if "." not in host or host.endswith(LOCAL_SUFFIXES) or host == "localhost":
         raise Fail(f"{host} is a local, lab or tailnet name; refused")
-    try:
-        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80),
-                                   proto=socket.IPPROTO_TCP)
-    except OSError as err:
-        raise Fail(f"cannot resolve {host}: {err}") from None
-    for info in infos:
-        addr = ipaddress.ip_address(info[4][0].split("%")[0])
-        if not addr.is_global:
-            raise Fail(f"{host} resolves to a non-public address ({addr}); refused")
+    public_addresses(host, parts.port or (443 if parts.scheme == "https" else 80))
+
+
+def connect_public(host, port, timeout):
+    """Connect only to an address that passed the check, from the same lookup.
+
+    Checking a name and then letting the connection look it up again would let a
+    hostile name answer "public" to the check and a lab address to the connection
+    (DNS rebinding). Here the check and the connection share one answer."""
+    last = None
+    for family, socktype, proto, _, sockaddr in public_addresses(host, port):
+        sock = socket.socket(family, socktype, proto)
+        try:
+            if isinstance(timeout, (int, float)):
+                sock.settimeout(timeout)
+            sock.connect(sockaddr)
+            return sock
+        except OSError as err:
+            sock.close()
+            last = err
+    raise last
+
+
+class PublicHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = connect_public(self.host, self.port, self.timeout)
+
+
+class PublicHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, **kwargs):
+        kwargs.pop("context", None)
+        kwargs.pop("check_hostname", None)
+        self._public_context = ssl.create_default_context()  # verifies the certificate and its name
+        super().__init__(host, context=self._public_context, **kwargs)
+
+    def connect(self):
+        sock = connect_public(self.host, self.port, self.timeout)
+        self.sock = self._public_context.wrap_socket(sock, server_hostname=self.host)
+
+
+class PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(PublicHTTPConnection, req)
+
+
+class PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(PublicHTTPSConnection, req)
 
 
 class SafeRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_public_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def public_opener():
+    """An opener that reaches public addresses only: no proxies (a proxy would look the
+    name up itself), every connection to a checked address, every redirect checked."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), PublicHTTPHandler,
+                                       PublicHTTPSHandler, SafeRedirects)
 
 
 class Agent:
@@ -665,7 +740,7 @@ class Agent:
         ok, why = self.approve("fetch_url", url, style(f"  why: {reason}", DIM) if reason else "")
         if not ok:
             return why
-        opener = urllib.request.build_opener(SafeRedirects)
+        opener = public_opener()
         req = urllib.request.Request(url, headers={"User-Agent": "homelab-ai/" + VERSION})
         try:
             with opener.open(req, timeout=20) as resp:

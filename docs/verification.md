@@ -294,3 +294,15 @@ The same questions, with Qwen4's model file served from the gateway's SSD (n-gra
 | Pausing Slurm array tasks | `--pause` with tasks 673_7 and 674_14 | **failed:** 674_14 runs as job 674, the array's own number; "suspend 674" paused the task but reported an error (the array's waiting tasks cannot be paused), so the switch did not record it; it then requeued the only one it knew, 673_7 (71 minutes in), and 674_14 stayed paused after AI mode ended, until it was resumed by hand (it ran on). Fixed: jobs are named as Slurm shows them (674_14), and the job's state, not the exit code, decides; tested with array task names and a suspend that errs; applied the same day (second dry run changed=0) |
 | The terminal closes | a hangup to the open session | released; AI mode ended at once; the gateway undrained |
 
+### `ai` web fetches, the address check (2026-12-14)
+
+`ai` 0.1.2 checked a web address and then let the connection look the name up again. Fixed in 0.1.3 (the check and the connection share one lookup; no proxies). Tested on the Mac with Python 3.9, 3.13 and 3.15, with a stand-in "lab" page on the loopback address.
+
+| Control | Test | Result |
+|---|---|---|
+| DNS rebinding | a name that answers public to the first lookup and the lab page to the second | 0.1.2 **fetched the lab page**; 0.1.3 refused it |
+| Non-public answers | tailnet range, private IPv4, IPv4 inside IPv6 (mapped and NAT64), unique-local IPv6 | all refused before any fetch; NAT64 of a public address allowed |
+| Names, ports, schemes | a bare lab name, a tailnet name, the loopback address, port 8443, `file:` | refused, as before |
+| Public pages | `https://example.com/`, `http://example.com/` | fetched |
+| Certificates | wrong name, expired, self-signed, untrusted root (badssl.com) | refused by name on every version; the test site sometimes reset a connection instead (nothing fetched) |
+| Proxy in the environment | `HTTPS_PROXY` pointing nowhere | not used; the page fetched |

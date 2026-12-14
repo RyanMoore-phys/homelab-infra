@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "homelab-ai"
-version = "0.1.2"
+version = "0.1.3"
 description = "ai: use the homelab's local AI from a terminal"
 requires-python = ">=3.9"
 dependencies = []

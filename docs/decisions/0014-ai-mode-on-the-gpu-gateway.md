@@ -103,6 +103,15 @@ gateway cannot run anything itself.
   `fetch_url` on their machine, one approved address at a time, never toward the
   lab or the tailnet. Approving each address is also what stops a misled model
   from smuggling data out in an address.
+* **How "never toward the lab" holds** (`ai` 0.1.3): http and https on ports 80
+  and 443 only; local and tailnet names refused; the name is looked up once, every
+  answer must be a public address (an IPv4 address inside IPv6 is judged as IPv4),
+  and the connection goes only to an address from that same answer, so a name
+  cannot answer "public" to the check and a lab address to the connection (DNS
+  rebinding); every redirect is checked the same way; proxies are not used (a proxy
+  would look the name up itself); certificates are checked by name and date. The
+  page goes back to the model marked as data, not instructions. What this cannot
+  stop is a person approving a bad address or command: read what you approve.
 * **Needed once:** downloading a model, and fetching and building llama.cpp.
 * **SSH over Tailscale:** devices that stay switched on at home keep reaching the
   gateway without the internet. A device that reboots during an outage may not,
