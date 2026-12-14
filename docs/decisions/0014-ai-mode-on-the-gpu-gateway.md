@@ -180,7 +180,8 @@ gateway cannot run anything itself.
   `on` with a new model checks its files (2 min 50 s); loading took 2.5 minutes.
   So Qwen4's model file is now served from a copy on the gateway's SSD (15.5 GB of
   56 GB free; at least 20 GB must stay free); the n-gram table, read once a token,
-  stays on the spinning disk (owner 2026-12-14).
+  stays on the spinning disk (owner 2026-12-14). From the SSD, still beside one
+  paused job: 10.5 to 12.9 tokens a second written, 19 to 41 read; loading 37 s.
 * No Start/Stop buttons on Grafana yet; `ai <model>` and `ai off` start and stop
   it from any device.
 * SkyBot's rule against outside-model weights in its brain (its ADR-016) is

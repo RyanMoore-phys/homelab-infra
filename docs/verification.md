@@ -280,3 +280,17 @@ Still open: a real model answering, its speed and memory, and the conversation l
 | `--effort off` | a question with thinking off | refused by the model's chat template ("conflicting thinking settings"): the gateway must also switch thinking off by its own name; not yet fixed |
 | The terminal closes | a hangup sent to the open `ai` session | released; AI mode ended at once; the paused job resumed (50 min in, running on); the gateway was undrained and the queue moved on |
 | The log | the month's file on the models' disk | every turn: the device (the Mac's tailnet name), user, model, question, answer, tool calls with `auto` approvals, tokens, seconds, the two errors; starts and each release |
+
+### AI mode from the SSD (2026-12-14)
+
+The same questions, with Qwen4's model file served from the gateway's SSD (n-gram table still on the spinning disk).
+
+| Control | Test | Result |
+|---|---|---|
+| The copy | size after the apply; its SHA-256 at the next start | 15,537,914,144 bytes; matched; 41 GB left free on the SSD |
+| Load | start to serving | 37 s (2.5 minutes from the spinning disk) |
+| Speed, one research job paused | the server's timings | 10.5 to 12.9 tokens a second written (was 1.4 to 6.6), 19 to 41 read (was 4 to 16); 38 s for the file question (was 150), 19 s for the second (was 45) |
+| `--effort off` | a question with thinking off | answered (the gateway now also sends enable_thinking=false) |
+| Pausing Slurm array tasks | `--pause` with tasks 673_7 and 674_14 | **failed:** 674_14 runs as job 674, the array's own number; "suspend 674" paused the task but reported an error (the array's waiting tasks cannot be paused), so the switch did not record it; it then requeued the only one it knew, 673_7 (71 minutes in), and 674_14 stayed paused after AI mode ended, until it was resumed by hand (it ran on). Fixed: jobs are named as Slurm shows them (674_14), and the job's state, not the exit code, decides; tested with array task names and a suspend that errs; to be applied |
+| The terminal closes | a hangup to the open session | released; AI mode ended at once; the gateway undrained |
+
