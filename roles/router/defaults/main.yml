@@ -4,6 +4,11 @@
 # Tailscale's port, so nodes keep direct WireGuard paths to tailnet devices that
 # sit on the home network.
 router_block_home_lan: true
+# Which lab addresses this host forwards and masquerades. Empty: the whole lab
+# (lab_cidr). When the lab and the upstream share one wire and one port
+# (2026-12-13: no second port, no managed switch), list the nodes, so no other
+# device on that wire can use this host as its way out.
+router_forward_from: []
 # dnsmasq answers DNS for the lab only (no DHCP; nodes use static addresses).
 router_dns_upstreams: [1.1.1.1, 8.8.8.8]
 # Lab web services the gateway publishes on the tailnet over HTTPS (tailnet

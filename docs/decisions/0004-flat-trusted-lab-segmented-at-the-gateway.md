@@ -1,6 +1,13 @@
 # ADR-0004: Lab nodes trust each other; segmentation is enforced at the gateway
 
-**Status:** Accepted · 2026-11-21
+**Status:** Accepted · 2026-11-21 · *being replaced (2026-12-13)*: the gateway lost
+its Wi-Fi uplink and the lab switch now hangs off the home router, so the lab
+and the house share one wire and one address range. The gateway still forwards
+the nodes (and only them) to the internet, but it no longer stands between the
+house and the nodes. The owner chose a zero-trust replacement (no managed
+switch, no second port): an encrypted WireGuard network between the four
+machines, each wired port closed to everything else. Its own ADR follows when
+it is built ([hardening log](../security/hardening-log.md)).
 
 ## Context
 NFS, Slurm (6817/6818), srun callbacks (`SrunPortRange`) and MPI between

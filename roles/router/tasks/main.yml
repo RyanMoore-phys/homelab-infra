@@ -5,6 +5,18 @@
     sysctl_set: true
     state: present
 
+# On one shared wire a redirect would tell each node to send straight to the
+# home router, around this host's filter; a router should not send them anyway.
+- name: Never tell other hosts to route around this one (no ICMP redirects)
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "0"
+    sysctl_set: true
+    state: present
+  loop:
+    - net.ipv4.conf.all.send_redirects
+    - net.ipv4.conf.default.send_redirects
+
 - name: Drop routed traffic unless a rule allows it
   ansible.builtin.lineinfile:
     path: /etc/default/ufw
@@ -113,12 +125,14 @@
     comment: tailscale direct paths 2026-11-21
   when: router_block_home_lan
 
-- name: Lab -> internet
+- name: Lab -> internet (only from the addresses this host forwards)
   community.general.ufw:
     rule: allow
     route: true
     interface_in: "{{ lan_if }}"
     interface_out: "{{ wan_if }}"
+    from_ip: "{{ item }}"
+  loop: "{{ router_forward_from or [lab_cidr] }}"
 
 - name: Tailnet -> lab (this host is the Tailscale subnet router for the lab)
   community.general.ufw:

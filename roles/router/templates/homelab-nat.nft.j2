@@ -11,6 +11,6 @@ delete table ip homelab_nat
 table ip homelab_nat {
 	chain postrouting {
 		type nat hook postrouting priority srcnat; policy accept;
-		ip saddr {{ lab_cidr }} oifname "{{ wan_if }}" masquerade
+		ip saddr { {{ (router_forward_from or [lab_cidr]) | join(', ') }} } oifname "{{ wan_if }}" masquerade
 	}
 }

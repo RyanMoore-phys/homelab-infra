@@ -157,6 +157,14 @@ fixed the same day:
 | node2's SkyBot brain mirror failed every run: the gateway never trusted its key | a failing job that hides real failures | retired by the owner: timer disabled, key deleted; restoring it needs a new key trusted from node2 |
 | The SkyBot runner registers with a GitHub token that GitHub now rejects (401); it ran only on the registration its first container held. Recreating the container for the key change lost that registration (trap 25) | the runner is offline | open: the owner registers it again, preferably with a one-time registration token rather than a stored token, which every job on the runner could read |
 
+## 2026-12-13: one wire, and the house network is not trusted
+
+| Finding | Risk | Fix |
+|---|---|---|
+| The gateway's Wi-Fi uplink was gone: the card saw no network at all ("unavailable"). The lab had no way out, so all four machines dropped off Tailscale for about a day | no remote access, no updates, no alerts | the owner wired the lab switch to the home router; the gateway now uses its one Ethernet port for both the lab and the way out, Wi-Fi removed (profiles moved out, radio off) |
+| With the lab switch on the home router, the lab and the house share one wire and one address range: from a house device, NFS, RCON, slurmctld, both backup servers, RomM and the wiki answered | any house device, or the home router, could reach lab services | step 0 (this day): the gateway forwards and masquerades only the three nodes (`router_forward_from`), never toward other house devices, and sends no ICMP redirects, so the nodes cannot be steered to the home router. Open until the next step: an encrypted WireGuard network between the four machines, with each wired port closed to everything else |
+| The gateway asks the home router to open a port for Tailscale (UPnP / NAT-PMP, "portmap" in its log) | the untrusted router is asked to forward from the internet | open: switch Tailscale's port mapping off on the gateway |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.

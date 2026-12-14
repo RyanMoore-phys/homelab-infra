@@ -19,6 +19,13 @@ flows that are blocked.
 
 ## 1. Topology
 
+> **Interim, 2026-12-13.** The Wi-Fi uplink is gone: the lab switch hangs off
+> the home router and the gateway uses its one Ethernet port for both sides
+> (`lan_if` = `wan_if`). It still forwards and masquerades the three nodes, and
+> only them. The diagram below shows the design before that day; the zero-trust
+> replacement (a WireGuard network between the four machines) is being built
+> ([ADR-0004](decisions/0004-flat-trusted-lab-segmented-at-the-gateway.md)).
+
 The gateway is a **dedicated machine** with two physical interfaces: Wi-Fi to
 the home network and Ethernet to the lab switch. It is the only machine on
 both networks, the path every remote session takes into the lab, and since
