@@ -5,6 +5,7 @@ all:
     ansible_user: admin                 # your login on every machine
     lab_cidr: 192.0.2.0/24              # the lab switch
     home_cidr: 198.51.100.0/24          # the upstream / home network
+    lab_mesh_cidr: 203.0.113.0/24       # the lab's own WireGuard network (lab_mesh role)
     my_laptop_key: "ssh-ed25519 <your laptop public key> laptop"
     gateway_key: "ssh-ed25519 <gateway public key> gateway"
     ci_runner_key: "ssh-ed25519 <runner public key> ci-runner"   # mounted into the runner container on node1
@@ -18,6 +19,10 @@ all:
           ansible_host: gateway         # its Tailscale MagicDNS name (the entry point)
           lab_ip: 192.0.2.1
           lan_if: eth1
+          wire_if: eth1                 # its Ethernet port
+          wire_ip: 192.0.2.1            # its address on that wire
+          mesh_ip: 203.0.113.1          # its address on the lab network
+          # mesh_pubkey: "<printed by the first lab_mesh run>"
           wan_if: wlan0
           gpu_exporter_port: 9835       # adds a "gpu" scrape target for this host
           node_exporter_retire_units: [node_exporter]   # a hand-installed exporter to replace
@@ -78,6 +83,10 @@ all:
           ansible_ssh_common_args: "-o HostKeyAlias=node0"
           lab_ip: 192.0.2.11
           lan_if: eth0
+          wire_if: eth0                 # its Ethernet port
+          wire_ip: 192.0.2.11            # its address on that wire
+          mesh_ip: 203.0.113.11          # its address on the lab network
+          # mesh_pubkey: "<printed by the first lab_mesh run>"
           backup_paths: [/srv/data, /var/spool/slurmctld, /srv/games]   # the NFS shares, the Slurm controller's state
           # ROMs, box art and caches come back by themselves (ADR-0012)
           backup_excludes: [/srv/games/library/roms, /srv/games/home/ES-DE/downloaded_media, /srv/games/home/.cache]
@@ -94,6 +103,10 @@ all:
           backup_sqlite: [/var/lib/docker/volumes/monitor_grafana_data/_data/grafana.db]
           lab_ip: 192.0.2.12
           lan_if: eth0
+          wire_if: eth0                 # its Ethernet port
+          wire_ip: 192.0.2.12            # its address on that wire
+          mesh_ip: 203.0.113.12          # its address on the lab network
+          # mesh_pubkey: "<printed by the first lab_mesh run>"
           ci_runner_from: ["192.0.2.12", "198.51.100.0/24"]
           # Prometheus runs in a container here: scraping this host's own exporter it
           # arrives from the Docker bridge, so admit 9100 from Docker's networks too
@@ -104,12 +117,21 @@ all:
           backup_excludes: ["/home/{{ ansible_user }}/mirror"]
           lab_ip: 192.0.2.13
           lan_if: eth0
+          wire_if: eth0                 # its Ethernet port
+          wire_ip: 192.0.2.13            # its address on that wire
+          mesh_ip: 203.0.113.13          # its address on the lab network
+          # mesh_pubkey: "<printed by the first lab_mesh run>"
           # Rules to retire, exactly as `ufw show added` prints them (without "ufw ")
           firewall_rules_absent:
             - "allow 69/udp"
             - "allow from 192.0.2.0/24 to any port 111"
           # Exporter containers set up by hand, replaced by the packaged exporter
           node_exporter_retire_containers: [node-exporter]
+    # Every lab machine is on the lab's own WireGuard network (lab_mesh role)
+    lab_mesh:
+      children:
+        router:
+        lab_nodes:
     monitoring:
       # Runs Prometheus; receives the scrape targets generated from this inventory
       hosts:

@@ -1,0 +1,88 @@
+- name: Install WireGuard's tools (the kernel already has WireGuard)
+  ansible.builtin.apt:
+    name: wireguard-tools
+    state: present
+  register: lab_mesh_tools
+
+- name: Make the key directory (root writes, systemd-networkd reads)
+  ansible.builtin.file:
+    path: "{{ lab_mesh_key_file | dirname }}"
+    state: directory
+    owner: root
+    group: systemd-network
+    mode: "0750"
+
+# The private key is made here and never leaves this machine: no copy, no log.
+- name: Make this machine's private key, once
+  ansible.builtin.shell: |
+    set -e
+    umask 027
+    wg genkey > {{ lab_mesh_key_file }}.new
+    chgrp systemd-network {{ lab_mesh_key_file }}.new
+    mv {{ lab_mesh_key_file }}.new {{ lab_mesh_key_file }}
+  args:
+    creates: "{{ lab_mesh_key_file }}"
+  no_log: true
+  when: not (ansible_check_mode and lab_mesh_tools is changed)
+
+- name: Read this machine's public key
+  ansible.builtin.shell: "set -o pipefail && wg pubkey < {{ lab_mesh_key_file }}"
+  args:
+    executable: /bin/bash
+  register: lab_mesh_pub
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Show the public key while the inventory lacks it (paste it in as mesh_pubkey)
+  ansible.builtin.debug:
+    msg: "mesh_pubkey for {{ inventory_hostname }}: {{ lab_mesh_pub.stdout }}"
+  when: mesh_pubkey is not defined and lab_mesh_pub.rc == 0
+
+- name: A public key in the inventory must match this machine's key
+  ansible.builtin.assert:
+    that: mesh_pubkey == lab_mesh_pub.stdout
+    fail_msg: >-
+      the key on {{ inventory_hostname }} is not the one in the inventory (was it
+      made again?); its public key is {{ lab_mesh_pub.stdout }}
+    quiet: true
+  when: mesh_pubkey is defined and lab_mesh_pub.rc == 0
+
+# The tunnel needs every member's public key, so it waits for the inventory.
+- name: Know whether every lab machine's public key is in the inventory
+  ansible.builtin.set_fact:
+    lab_mesh_ready: >-
+      {{ (lab_mesh_members | map('extract', hostvars) | map(attribute='mesh_pubkey', default='')
+      | select | list | length) == (lab_mesh_members | length) }}
+
+- name: Accept WireGuard on the wired port from the other lab machines only
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ wire_if }}"
+    from_ip: "{{ hostvars[item].wire_ip }}"
+    port: "{{ lab_mesh_port | string }}"
+    proto: udp
+    comment: lab network from {{ item }}
+  loop: "{{ lab_mesh_members | difference([inventory_hostname]) }}"
+
+- name: Accept WireGuard from this host's extra peers anywhere on the wire (their key decides)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ wire_if }}"
+    from_ip: "{{ home_cidr }}"
+    port: "{{ lab_mesh_port | string }}"
+    proto: udp
+    comment: lab network extra peers
+  when: lab_mesh_extra_peers | length > 0
+
+- name: Write the lab network's interface (netplan, systemd-networkd)
+  ansible.builtin.template:
+    src: 60-lab-mesh.yaml.j2
+    dest: /etc/netplan/60-lab-mesh.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  when: lab_mesh_ready | bool
+  notify: Apply netplan

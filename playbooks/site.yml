@@ -10,6 +10,13 @@
     - firewall
     - node_exporter
 
+# The lab's own encrypted network (2026-12-13): WireGuard between the four
+# machines over the wire they share with the house network, which is not trusted.
+- name: Lab network (WireGuard)
+  hosts: lab_mesh
+  roles:
+    - lab_mesh
+
 - name: Gateway between the lab and the home network
   hosts: router
   roles:

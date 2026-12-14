@@ -1,0 +1,31 @@
+# Managed by Ansible (lab_mesh role). The lab's own encrypted network: WireGuard
+# between the lab machines over the shared wire. Each peer is pinned to its key
+# and to the one address it may use inside the tunnel.
+network:
+  version: 2
+  tunnels:
+    {{ lab_mesh_if }}:
+      mode: wireguard
+      port: {{ lab_mesh_port }}
+      key: {{ lab_mesh_key_file }}
+      addresses: [{{ mesh_ip }}/{{ lab_mesh_cidr.split('/')[1] }}]
+      peers:
+{% for h in lab_mesh_members if h != inventory_hostname %}
+        - keys:
+            public: {{ hostvars[h].mesh_pubkey }}
+          allowed-ips: [{{ hostvars[h].mesh_ip }}/32]
+          endpoint: {{ hostvars[h].wire_ip }}:{{ lab_mesh_port }}
+          keepalive: 25
+{% endfor %}
+{% for p in lab_mesh_extra_peers %}
+        - keys:
+            public: {{ p.pubkey }}
+          allowed-ips: [{{ p.ip }}/32]
+{% endfor %}
+{% if lab_mesh_extra_peers | length > 0 %}
+      routes:
+{% for p in lab_mesh_extra_peers %}
+        - to: {{ p.ip }}/32
+          scope: link
+{% endfor %}
+{% endif %}

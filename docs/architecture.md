@@ -23,8 +23,11 @@ flows that are blocked.
 > the home router and the gateway uses its one Ethernet port for both sides
 > (`lan_if` = `wan_if`). It still forwards and masquerades the three nodes, and
 > only them. The diagram below shows the design before that day; the zero-trust
-> replacement (a WireGuard network between the four machines) is being built
-> ([ADR-0004](decisions/0004-flat-trusted-lab-segmented-at-the-gateway.md)).
+> replacement is being built ([ADR-0013](decisions/0013-the-lab-talks-only-over-its-own-wireguard-network.md),
+> replacing [ADR-0004](decisions/0004-flat-trusted-lab-segmented-at-the-gateway.md)).
+> Since 2026-12-14 the four machines have their own WireGuard network (`wg-lab`,
+> `lab_mesh` role); the lab's services still use the wired addresses until step 2
+> moves them onto it and closes each wired port.
 
 The gateway is a **dedicated machine** with two physical interfaces: Wi-Fi to
 the home network and Ethernet to the lab switch. It is the only machine on

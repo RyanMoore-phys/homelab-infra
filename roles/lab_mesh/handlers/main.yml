@@ -1,0 +1,6 @@
+# `netplan generate` refuses a bad file before anything changes; `apply` then
+# brings the tunnel up. Existing interfaces keep their addresses.
+- name: Apply netplan
+  ansible.builtin.shell: netplan generate && netplan apply
+  changed_when: true
+  when: not ansible_check_mode

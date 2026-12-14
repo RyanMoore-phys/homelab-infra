@@ -1,0 +1,25 @@
+# The lab's own encrypted network (2026-12-13): WireGuard between the four
+# machines, over the wire they share with the house network. The house network
+# and its router are not trusted; only traffic that carries a lab key gets in.
+#
+# Per host, in the (private) inventory:
+#   wire_if: enp3s0f0                  # the machine's Ethernet port
+#   wire_ip: 192.0.2.12                # its address on that wire
+#   mesh_ip: 203.0.113.12              # its address on the lab network
+#   mesh_pubkey: "<public key>"        # printed by the first run, then pasted here
+# For all hosts:
+#   lab_mesh_cidr: 203.0.113.0/24      # the lab network's range
+lab_mesh_if: wg-lab
+lab_mesh_port: 51820
+# Made on each machine by this role and never copied anywhere: root may write
+# it, systemd-networkd (group systemd-network) may read it.
+lab_mesh_key_file: /etc/wireguard/lab.key
+lab_mesh_members: "{{ groups['lab_mesh'] }}"
+# Peers that only this host accepts, such as the owner's laptop as a way in when
+# the internet (and with it Tailscale) is down. The laptop makes its own key in
+# its WireGuard app; its address lies outside lab_mesh_cidr, so the nodes never
+# trust it. WireGuard from such a peer is accepted from anywhere on the wire
+# (`home_cidr`): its key decides, not its address.
+#   lab_mesh_extra_peers:
+#     - {name: laptop, pubkey: "<public key>", ip: 203.0.113.200}
+lab_mesh_extra_peers: []
