@@ -49,17 +49,28 @@ if [ ! -e "$HOME/.config/melonDS/melonDS.toml" ]; then
   cp "$SEED/melonDS.toml" "$HOME/.config/melonDS/melonDS.toml"
 fi
 
-# Controllers (2026-12-15): every controller streamed in reaches the games as
-# Sunshine's virtual Xbox Series pad (see the gaming role's defaults). SDL is
-# told its exact layout, and each emulator gets a mapping for it once, keeping a
-# copy of what it replaces; whatever the owner later changes in an emulator
-# wins. Dolphin's are by the pad's evdev numbers: with a Joy-Con pair the right
-# Joy-Con is the Wii Remote and the left one the Nunchuk.
+# Controllers (2026-12-15): Sunshine makes every controller streamed in a virtual
+# Switch Pro pad (see the gaming role's defaults). SDL is told its exact layout,
+# and each emulator gets a mapping for it once per version of these mappings (v1
+# was for the Xbox Series pad). The copy kept of each file is the owner's own
+# from before any of this (*.bak-homelab-controls); whatever the owner changes in
+# an emulator afterwards wins until the next version. Dolphin's are by the pad's
+# evdev numbers: with a Joy-Con pair the right Joy-Con is the Wii Remote (its
+# motion the Wii Remote's) and the left one the Nunchuk.
 export SDL_GAMECONTROLLERCONFIG="{{ gaming_pad_sdl_mapping }}"
 CTL="$SEED/controls"
-MARK="$HOME/.config/homelab-controls-v1"
+MARK="$HOME/.config/homelab-controls-v2"
 if [ ! -e "$MARK" ]; then
-  keep() { [ -e "$1" ] && cp -p "$1" "$1.bak-homelab-controls"; }
+  keep() { [ -e "$1" ] && [ ! -e "$1.bak-homelab-controls" ] && cp -p "$1" "$1.bak-homelab-controls"; }
+  # Removes one section or table (and the comment and blank lines just above it).
+  drop() {
+    awk -v h="$2" '
+      (/^#/ || /^[[:space:]]*$/) && !skip { held = held $0 "\n"; next }
+      $0 == h { skip = 1; held = ""; next }
+      /^\[/ { skip = 0 }
+      !skip { printf "%s", held; held = ""; print }
+      END { if (!skip) printf "%s", held }' "$1" > "$1.new" && mv "$1.new" "$1"
+  }
   mkdir -p "$HOME/.config/dolphin-emu"
   for f in WiimoteNew.ini GCPadNew.ini; do
     keep "$HOME/.config/dolphin-emu/$f"
@@ -78,23 +89,28 @@ if [ ! -e "$MARK" ]; then
       echo "input_player${n}_analog_dpad_mode = \"1\"" >> "$RA"
     fi
   done
-  # PCSX2 keeps several bindings per button: the pad's go beside the keyboard's.
+  # PCSX2 keeps several bindings per button: the pad's go beside the keyboard's
+  # (by SDL's names, so they hold for any pad).
   P="$HOME/.config/PCSX2/inis/PCSX2.ini"
   mkdir -p "$(dirname "$P")"
   if [ -e "$P" ] && grep -q '^\[Pad1\]' "$P"; then
-    keep "$P"
-    awk -v add="$CTL/pcsx2-pad1.ini" '{ print } /^\[Pad1\]$/ && !done { while ((getline l < add) > 0) print l; done = 1 }' "$P" > "$P.new" && mv "$P.new" "$P"
+    if ! grep -q 'SDL-0/FaceSouth' "$P"; then
+      keep "$P"
+      awk -v add="$CTL/pcsx2-pad1.ini" '{ print } /^\[Pad1\]$/ && !done { while ((getline l < add) > 0) print l; done = 1 }' "$P" > "$P.new" && mv "$P.new" "$P"
+    fi
   else
     { echo "[Pad1]"; cat "$CTL/pcsx2-pad1.ini"; } >> "$P"
   fi
   M="$HOME/.config/melonDS/melonDS.toml"
-  if ! grep -q '^\[Instance0\.Joystick\]' "$M"; then keep "$M"; cat "$CTL/melonds-joystick.toml" >> "$M"; fi
-  # Mupen64Plus (N64): its automatic set-up for controller 1 is replaced.
+  keep "$M"
+  drop "$M" "[Instance0.Joystick]"
+  cat "$CTL/melonds-joystick.toml" >> "$M"
+  # Mupen64Plus (N64): its set-up for controller 1 is replaced.
   N="$HOME/.config/mupen64plus/mupen64plus.cfg"
   mkdir -p "$(dirname "$N")"
   if [ -e "$N" ]; then
     keep "$N"
-    awk '/^\[Input-SDL-Control1\]/ { skip = 1; next } /^\[/ { skip = 0 } !skip' "$N" > "$N.new" && mv "$N.new" "$N"
+    drop "$N" "[Input-SDL-Control1]"
   fi
   cat "$CTL/mupen64plus.cfg" >> "$N"
   touch "$MARK"

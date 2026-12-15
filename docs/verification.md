@@ -345,3 +345,16 @@ What reaches the games was measured first, on a stream from the onn box with two
 | `/dev/uhid` for the games user only | `ls -l /dev/uhid`; the compose file's devices; the controllers rule | `root:gamingdev 0660`, `uhid` loaded; the compose file lists it; uhid-made input devices go to the device group by path |
 | Nothing left | the gaming play's dry run | changed=0 |
 | In a game | the combination, the Wii Menu, and motion | pending: at the next start of gaming mode, the Switch Pro pad is read and the mappings redone for it |
+
+### Controllers as a Switch Pro pad (2026-12-15)
+
+With `/dev/uhid`, Sunshine made the Joy-Cons a Switch Pro pad: the host's hid-nintendo took it (factory calibration read, an IMU device beside it), and the container could open both. Read on a stream from the onn: A, X, Y, L, R, ZL, ZR, -, +, Home by position as separate buttons (B was not pressed in that read-out; Capture and the arrows sent nothing); no motion while shaking, and Sunshine logged that the client reports no active motion sensors.
+
+| Control | Test | Result |
+|---|---|---|
+| Names | Dolphin's evdev source: each node numbered on its own, the IMU's inputs named Accel/Gyro X±, Y±, Z±, the joined device named after the pad | the mappings use them |
+| Version 2 over version 1 | the start script's controller section run offline on copies of the games share's files (v1 installed) | each mapping replaced once; melonDS and Mupen64Plus hold one controller section; PCSX2 not duplicated; the owner's original backups untouched; a second run changed nothing |
+| Applied | the gaming play (owner's yes) | changed=3: Sunshine `gamepad = switch`, 6 files, the image rebuilt; 0 failed |
+| The image holds them | mapping files copied out of a created, never-started container | identical (SHA-256) to the tested ones |
+| Nothing left | the gaming play's dry run | changed=0 |
+| In a game | buttons in each emulator; motion in a Wii game | pending (the owner); motion waits on the onn's Moonlight |

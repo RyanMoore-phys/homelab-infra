@@ -1,8 +1,8 @@
-# Managed by Ansible (gaming role): written once (see the entrypoint). N64 controller 1 on
-# Sunshine's virtual Xbox Series pad, by SDL joystick numbers (measured 2026-12-15).
-# A is A and B is B by a Switch controller's labels; ZL is Z; the right stick is the C buttons.
 
 [Input-SDL-Control1]
+# Managed by Ansible (gaming role): installed once (see the entrypoint). N64 controller 1 on Sunshine's
+# virtual Switch Pro pad, by SDL joystick numbers (measured 2026-12-15): A and B as labelled; ZL is Z;
+# L and R; the right stick is the C buttons.
 version = 2.000000
 mode = 0
 device = 0
@@ -16,16 +16,16 @@ DPad R = "hat(0 Right)"
 DPad L = "hat(0 Left)"
 DPad D = "hat(0 Down)"
 DPad U = "hat(0 Up)"
-Start = "button(11)"
-Z Trig = "axis(2+)"
+Start = "button(10)"
+Z Trig = "button(7)"
 B Button = "button(0)"
 A Button = "button(1)"
-C Button R = "axis(3+)"
-C Button L = "axis(3-)"
-C Button D = "axis(4+)"
-C Button U = "axis(4-)"
-R Trig = "button(7) axis(5+)"
-L Trig = "button(6)"
+C Button R = "axis(2+)"
+C Button L = "axis(2-)"
+C Button D = "axis(3+)"
+C Button U = "axis(3-)"
+R Trig = "button(6)"
+L Trig = "button(5)"
 Mempak switch = ""
 Rumblepak switch = ""
 X Axis = "axis(0-,0+)"

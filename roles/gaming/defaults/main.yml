@@ -89,28 +89,36 @@ gaming_games_share: /srv/games
 # share, so they are backed up and survive rebuilds.
 gaming_home: /games/home
 
-# Controllers. Every controller streamed in reaches the games as Sunshine's
-# virtual Xbox Series pad: it would make a Switch Pro pad for a Nintendo
-# controller, but that needs /dev/uhid, which the container does not have, so
-# it falls back to this one. Measured on it (2026-12-15, a stream from the onn
-# box with two Joy-Cons, which it joins into one controller): its name and IDs
-# below; buttons, by kernel code order, 0 south, 1 east, 3 west, 4 north,
-# 6 LB, 7 RB, 10 Back, 11 Start, 12 Guide, 13/14 the stick clicks; axes 0/1 the
-# left stick, 2 the left trigger (0-255), 3/4 the right stick, 5 the right
-# trigger; hat 0 the D-pad. A Joy-Con arrives by position (its A is east).
-gaming_pad_name: "Sunshine (libvirtualhid) X-Box Series Controller"
-gaming_pad_vendor_id: "1118"    # 045e
-gaming_pad_product_id: "2835"   # 0b13
-# SDL's layout for the pad (bus 0005, version 0500), so that every SDL program
-# (PCSX2, melonDS, PPSSPP, Mupen64Plus, the games menu) reads it the same way
-# whatever SDL's own database assumes about a real Xbox Series controller.
-gaming_pad_sdl_mapping: "{{ gaming_pad_sdl_layout | flatten | join(',') }},"
-gaming_pad_sdl_layout:
-  - 050000005e040000130b000000050000
-  - Sunshine X-Box Series Controller
-  - [a:b0, b:b1, x:b3, y:b4, back:b10, guide:b12, start:b11, leftstick:b13, rightstick:b14]
-  - [leftshoulder:b6, rightshoulder:b7, dpup:h0.1, dpdown:h0.4, dpleft:h0.8, dpright:h0.2]
-  - [leftx:a0, lefty:a1, lefttrigger:a2, rightx:a3, righty:a4, righttrigger:a5, platform:Linux]
+# Controllers. Sunshine makes every controller streamed in a virtual Switch Pro
+# pad (owner, 2026-12-15: Wii motion controls need a pad with motion sensors;
+# made through /dev/uhid, the host's hid-nintendo drives it, as two input
+# devices: the pad and its IMU). Measured on it (a stream from the onn box with
+# two Joy-Cons, which it joins into one controller): buttons, by kernel code
+# order, 0 B (south), 1 A (east), 2 X (north), 3 Y (west), 4 Capture, 5 L, 6 R,
+# 7 ZL, 8 ZR, 9 -, 10 +, 11 Home, 12/13 the stick clicks; axes 0/1 the left
+# stick, 2/3 the right stick; hat 0 the D-pad (a Joy-Con's arrows sent nothing);
+# the IMU's accelerometer and gyroscope (no motion arrived yet: the onn's
+# Moonlight reported none, 2026-12-15).
+gaming_sunshine_gamepad: switch
+gaming_pad_name: "Sunshine (libvirtualhid) Nintendo Pro Controller"
+gaming_pad_vendor_id: "1406"    # 057e
+gaming_pad_product_id: "8201"   # 2009
+# SDL's layout for the pad (bus 0005, version 8210), so that every SDL program
+# (PCSX2, melonDS, PPSSPP, Mupen64Plus, the games menu) reads it the same way, by
+# position, whatever SDL's own database says about a Nintendo controller. The
+# Xbox Series pad's (bus 0005, version 0500) is kept for gaming_sunshine_gamepad: xseries.
+gaming_pad_sdl_mapping: "{{ gaming_pad_sdl_layouts | map('flatten') | map('join', ',') | join('\n') }}"
+gaming_pad_sdl_layouts:
+  - - 050000007e0500000920000010820000
+    - Sunshine Switch Pro
+    - [a:b0, b:b1, x:b3, y:b2, back:b9, guide:b11, start:b10, misc1:b4, leftstick:b12, rightstick:b13]
+    - [leftshoulder:b5, rightshoulder:b6, lefttrigger:b7, righttrigger:b8, dpup:h0.1, dpdown:h0.4]
+    - [dpleft:h0.8, dpright:h0.2, leftx:a0, lefty:a1, rightx:a2, righty:a3, "platform:Linux,"]
+  - - 050000005e040000130b000000050000
+    - Sunshine X-Box Series Controller
+    - [a:b0, b:b1, x:b3, y:b4, back:b10, guide:b12, start:b11, leftstick:b13, rightstick:b14]
+    - [leftshoulder:b6, rightshoulder:b7, dpup:h0.1, dpdown:h0.4, dpleft:h0.8, dpright:h0.2]
+    - [leftx:a0, lefty:a1, lefttrigger:a2, rightx:a3, righty:a4, righttrigger:a5, "platform:Linux,"]
 
 # Pinned by digest or checksum (ADR-0011). To upgrade one, change both.
 gaming_base_image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db

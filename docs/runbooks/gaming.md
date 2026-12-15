@@ -22,24 +22,29 @@ Stopping resumes the paused research jobs. "PC offline" in Moonlight afterwards
 is expected: Sunshine runs only while gaming mode is on.
 
 **Controllers work straight away (2026-12-15).** Every controller, from any
-streaming device, reaches the games as one virtual Xbox Series pad, and every
-emulator comes mapped for it (installed once at a start of gaming mode; a copy of
-each file it replaced is kept beside it as `*.bak-homelab-controls`). By a
-Switch controller's labels:
+streaming device, reaches the games as one virtual Switch Pro pad (Sunshine's
+`gamepad = switch`; it has motion sensors, made through `/dev/uhid`), and every
+emulator comes mapped for it (installed once per version of the mappings at a
+start of gaming mode; the owner's own files from before are kept beside them as
+`*.bak-homelab-controls`). By a Switch controller's labels:
 
 | Games | Mapping |
 |---|---|
-| Wii (Dolphin) | the right Joy-Con is the Wii Remote: A, ZR = B, X = 1, Y (or B) = 2, +, −, Home, its stick points (R stick click recentres), R shakes. The left Joy-Con is the Nunchuk: its stick, L = C, ZL = Z, stick click shakes |
+| Wii (Dolphin) | the right Joy-Con is the Wii Remote: A, ZR = B, X = 1, Y (or B) = 2, +, −, Home, its stick points (stick click recentres), R shakes, the pad's motion is the Wii Remote's. The left Joy-Con is the Nunchuk: its stick, L = C, ZL = Z, stick click shakes |
 | GameCube (Dolphin) | A, B, X, Y as labelled; R = Z; ZL and ZR = L and R; sticks = control stick and C stick; ports 1-4 = controllers 1-4 |
 | PS2 (PCSX2) | by position (B = Cross, A = Circle, Y = Square, X = Triangle); the keyboard still works |
-| DS (melonDS) | as labelled; the D-pad also on the left stick |
-| NES to PS1 (RetroArch) | as labelled; the left stick also works the D-pad where the game's pad has no stick |
-| N64 (Mupen64Plus) | A, B; ZL = Z; right stick = C buttons |
+| DS (melonDS) | as labelled, L and R; the D-pad also on the left stick |
+| NES to PS1 (RetroArch) | as labelled; ZL and ZR = L2 and R2; the left stick also works the D-pad where the game's pad has no stick |
+| N64 (Mupen64Plus) | A, B; ZL = Z; L, R; right stick = C buttons |
 
 The onn box joins two Joy-Cons into one controller (left stick left, right stick
-right), which is what the Wii setup above expects. Its left Joy-Con's arrow
-buttons have not come through (2026-12-15); in RetroArch and melonDS the left
-stick also works the D-pad.
+right). Its left Joy-Con's arrow buttons have not come through (2026-12-15); in
+RetroArch and melonDS the left stick also works the D-pad. **Motion:** the pad's
+motion sensors are mapped to the Wii Remote, but no motion has arrived yet:
+Sunshine logs that Moonlight on the onn reports no active motion sensors for the
+controller. Check Moonlight's settings there for a motion or sensor option, and
+its version. The directions of the motion axes follow Linux's convention for
+this pad and may need flipping once motion arrives.
 
 **Changing a mapping, or a keyboard or mouse:** the games menu's **Settings and
 help** has a **Controls** entry for each emulator (Wii and GameCube: Dolphin;
