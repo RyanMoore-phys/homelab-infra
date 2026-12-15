@@ -104,6 +104,12 @@ After changing `inventory/hosts.ci.yml`, copy it to the runner
   Everything a streaming device can reach runs in the games container as
   uid 1500 with no capabilities; Docker on the gateway manages no network.
   Gaming mode never pauses a job the research campaign manages (`sw_*`).
+  Controllers: every controller becomes one virtual Switch Pro pad and every
+  emulator is mapped for it; read [controllers](docs/gaming-controllers.md)
+  before changing a mapping, and measure with `scripts/gaming-pad-readout.py`
+  (give the owner time to get ready before a `watch`). The next step is the
+  TV box ([ADR-0015](docs/decisions/0015-a-raspberry-pi-zero-2-w-as-the-tv-box.md),
+  [runbook](docs/runbooks/tv-pi-zero.md)).
 * **AI mode** ([ADR-0014](docs/decisions/0014-ai-mode-on-the-gpu-gateway.md)).
   The model server (`llm`) and the gateway (`aigw`) have no network at all
   (`PrivateNetwork`), only Unix sockets; devices reach the gateway over SSH. No

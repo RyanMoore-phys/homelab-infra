@@ -46,6 +46,12 @@ controller. Check Moonlight's settings there for a motion or sensor option, and
 its version. The directions of the motion axes follow Linux's convention for
 this pad and may need flipping once motion arrives.
 
+How controllers reach the games, the pad's layout, each emulator's mapping and
+how to measure it again: [controllers](../gaming-controllers.md). Motion with
+Joy-Cons needs a different TV box:
+[ADR-0015](../decisions/0015-a-raspberry-pi-zero-2-w-as-the-tv-box.md),
+[runbook](tv-pi-zero.md).
+
 **Changing a mapping, or a keyboard or mouse:** the games menu's **Settings and
 help** has a **Controls** entry for each emulator (Wii and GameCube: Dolphin;
 NES, SNES, Game Boy, GBA, PS1, Genesis: RetroArch; PS2: PCSX2; DS: melonDS;
@@ -101,6 +107,9 @@ To unpair a device (lost, sold, or suspected compromised): the same page,
 **Clients**, remove it.
 
 ## A TV box on the tailnet
+
+The same steps hold for the Raspberry Pi planned to replace the onn
+([runbook](tv-pi-zero.md)).
 
 A TV or streaming box is treated as compromised from the day it arrives:
 cheap Android sticks have shipped with malware installed at the factory (the

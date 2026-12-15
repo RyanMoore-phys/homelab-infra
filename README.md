@@ -317,14 +317,14 @@ workflow and conventions are in [AGENTS.md](AGENTS.md) (`CLAUDE.md` imports it).
 │   ├── prometheus_targets/     # scrape targets generated from the inventory
 │   └── alerting/               # Alertmanager on node1, alert rules and their promtool tests
 ├── inventory/hosts.example.yml # shape of the private inventory (RFC 5737 addresses)
-├── scripts/                    # check-private-data.sh, check-workflows.sh, check-script-templates.py
+├── scripts/                    # check-private-data.sh, check-workflows.sh, check-script-templates.py, gaming-pad-readout.py
 ├── runner/                     # self-hosted runner: compose file, job-started hook, start script
 ├── docs/
-│   ├── architecture.md · network.md · cicd.md · patching.md · verification.md
+│   ├── architecture.md · network.md · cicd.md · patching.md · verification.md · gaming-controllers.md
 │   ├── security/               # threat model, access model, hardening log
 │   ├── postmortems/            # PM-001 … 004, blameless incident write-ups
-│   ├── decisions/              # ADR-0001 … 0010
-│   └── runbooks/               # alerting, backups and restores, runner, router failover, Slurm, gateway in Slurm, job board, rollback
+│   ├── decisions/              # ADR-0001 … 0015
+│   └── runbooks/               # alerting, backups and restores, runner, router failover, Slurm, gateway in Slurm, job board, rollback, gaming, AI mode, lab network cutover, TV box (Pi)
 ├── AGENTS.md                   # how to change this repository (AI agents and people); CLAUDE.md imports it
 ├── .github/workflows/          # ci.yml (hosted) · deploy.yml (self-hosted, gated)
 └── Makefile                    # setup · test · scripts · rules · check(-host) · apply(-host) · patch-status
@@ -348,7 +348,8 @@ Commands and results: [verification](docs/verification.md).
 - [x] Gaming mode: the GPU lent to an unprivileged games container from a Grafana button, research paused and given back (2026-12-01)
 - [x] AI mode: the GPU lent to a local model with no network, used from a terminal over SSH; tools run on the person's machine and every action waits for a yes; every turn logged (built 2026-12-14)
 - [ ] AI mode measured with the first model, and given Start/Stop buttons on Grafana
-- [ ] The "back to the menu" controller combination in the PS2, GameCube, Wii, DS and PSP emulators, tested with a controller
+- [x] Controllers in every emulator: one virtual Switch Pro pad (with motion sensors), mapped everywhere; hold − and + to leave any game; the Wii Menu returns to the games menu (2026-12-15, [controllers](docs/gaming-controllers.md))
+- [ ] Wii motion with Joy-Cons: a Raspberry Pi Zero 2 W as the TV box ([ADR-0015](docs/decisions/0015-a-raspberry-pi-zero-2-w-as-the-tv-box.md), [runbook](docs/runbooks/tv-pi-zero.md))
 - [ ] The tailnet rule for a TV box, before the first one joins ([gaming runbook](docs/runbooks/gaming.md#a-tv-box-on-the-tailnet))
 - [ ] The watchdog repeats "Monitoring is still down" until it is back ([PM-005](docs/postmortems/pm-005-prometheus-stopped-after-a-reboot.md))
 - [x] `authorized_keys` managed exclusively, so a key Ansible does not know about is removed instead of kept (2026-11-23)
