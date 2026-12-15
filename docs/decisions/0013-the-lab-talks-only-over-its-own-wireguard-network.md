@@ -4,7 +4,8 @@
 done 2026-12-14, every machine handshakes with the other three and reaches them
 through it; step 2a (additive: the machines trust each other over it, the
 tailnet reaches it through the gateway, which offers its range) done
-2026-12-14; step 2b (moving the lab onto it and closing the wired ports) next.
+2026-12-14, the range approved by the owner and tested from the laptop to all
+four; step 2b (moving the lab onto it and closing the wired ports) next.
 Replaces [ADR-0004](0004-flat-trusted-lab-segmented-at-the-gateway.md).
 
 ## Context
