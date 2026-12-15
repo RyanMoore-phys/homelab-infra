@@ -307,3 +307,16 @@ The same questions, with Qwen4's model file served from the gateway's SSD (n-gra
 | Certificates | wrong name, expired, self-signed, untrusted root (badssl.com) | refused by name on every version; the test site sometimes reset a connection instead (nothing fetched) |
 | Proxy in the environment | `HTTPS_PROXY` pointing nowhere | not used; the page fetched |
 | Rolled out | the gateway's own copy (`/usr/local/bin/ai`, was 0.1.1) and the owner's Mac (through `install.sh` from GitHub) | 0.1.3 on both; applied with the `ai` tag (the gateway restarted with AI mode off), second dry run changed=0 |
+
+### Retired kubelet, and the gateway's SSD freed (2026-12-14)
+
+Both shown as a dry run first and applied on the owner's "Apply both".
+
+| Control | Test | Result |
+|---|---|---|
+| kubelet stopped where no cluster exists | `make check` (all four): only `Stop retired services` changes, on skybot, node1 and node2; `make apply` on those three | changed=1 each, 0 failed; the gateway's kubelet was already off |
+| It stays stopped | `systemctl is-active`, `is-enabled` and `NRestarts` twice, 30 s apart, on each | `inactive`, `disabled`, 0 then 0 (it had about 6,600 restarts each); no failed units |
+| Nothing else drifted | `make check` on all four after the apply | changed=0 on all four, 0 failed |
+| SkyBot's campaign data off the gateway's SSD | file count and total bytes on the temp drive against the move list, before anything was deleted | 105,665 files, 35,800,377,539 bytes, both matching; 0 bulk files left behind |
+| Records kept | stage folders and their json files before and after | 272 and 4,544, unchanged; the campaign's status reads as before |
+| Space | `df -h /` before and after | 82 % (41 GB free) to 60 % (90 GB free); the two research jobs on the gateway kept running |

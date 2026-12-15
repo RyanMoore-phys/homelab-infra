@@ -41,3 +41,12 @@ auto_updates_min_signing_key: ">=rsa3072,ed25519,ed448"
 auto_updates_retired_sources:
   - /etc/apt/sources.list.d/kubernetes.list
   - /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+# Services of packages kept installed but not used: stopped and not started at
+# boot, where they exist (roles only add, so retiring one needs this list).
+# kubelet: Kubernetes was installed for later practice and no cluster was ever
+# made (ADR-0011), so kubelet failed every 10 s for want of its configuration
+# (about 6,600 restarts per node by 2026-12-14). `kubeadm init` or `join`
+# turns it back on; take it off this list first.
+auto_updates_retired_services:
+  - kubelet

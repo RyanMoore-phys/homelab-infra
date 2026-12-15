@@ -5,6 +5,17 @@
     state: absent
   loop: "{{ auto_updates_retired_sources }}"
 
+- name: Read which services the machine has
+  ansible.builtin.service_facts:
+
+- name: Stop retired services and keep them from starting at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ auto_updates_retired_services }}"
+  when: (item ~ '.service') in ansible_facts.services
+
 - name: Refuse repositories signed with a weak key
   ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/50homelab-signing-keys
