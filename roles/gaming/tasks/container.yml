@@ -18,20 +18,25 @@
 
 # Sunshine makes the stream's controllers and keyboard through /dev/uinput; the
 # container's user reaches it through the device group, nothing else does.
-- name: Load uinput at boot
+- name: Load uinput and uhid at boot
   ansible.builtin.copy:
     dest: /etc/modules-load.d/homelab-gaming.conf
-    content: "# Managed by Ansible (gaming role).\nuinput\n"
+    content: "# Managed by Ansible (gaming role).\nuinput\nuhid\n"
     owner: root
     group: root
     mode: "0644"
 
+# /dev/uhid too (owner, 2026-12-15): Sunshine makes a controller with motion
+# sensors (a Switch Pro or DualSense pad) through it, and the host's own HID
+# drivers then talk to that device; without it every controller arrives as an
+# Xbox pad, which has no motion sensors (ADR-0012).
 - name: Let the games user create input devices
   ansible.builtin.copy:
     dest: /etc/udev/rules.d/60-homelab-gaming-uinput.rules
     content: |
-      # Managed by Ansible (gaming role). /dev/uinput for the games container's user only.
+      # Managed by Ansible (gaming role). /dev/uinput and /dev/uhid for the games container's user only.
       KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="{{ gaming_device_group }}", MODE="0660", OPTIONS+="static_node=uinput"
+      KERNEL=="uhid", SUBSYSTEM=="misc", GROUP="{{ gaming_device_group }}", MODE="0660", OPTIONS+="static_node=uhid"
     owner: root
     group: root
     mode: "0644"
@@ -49,6 +54,11 @@
       # Managed by Ansible (gaming role). Sunshine's virtual game controllers belong to the
       # games container's device group; every other input device stays root's (ADR-0012).
       SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{name}=="Sunshine (libvirtualhid) *", GROUP="{{ gaming_device_group }}", MODE="0660"
+      # Controllers Sunshine makes through /dev/uhid (2026-12-15): the host's HID driver names
+      # them ("Nintendo Switch Pro Controller", "... (IMU)" for its motion sensors), so they are
+      # matched by where they come from. A Bluetooth LE keyboard would come through uhid too;
+      # this gateway has no Bluetooth.
+      SUBSYSTEM=="input", KERNEL=="event*|js*", DEVPATH=="/devices/virtual/misc/uhid/*", GROUP="{{ gaming_device_group }}", MODE="0660"
     owner: root
     group: root
     mode: "0644"
@@ -171,14 +181,14 @@
   register: gaming_files
   when: not (ansible_check_mode and gaming_build_dirs is changed)
 
-- name: Copy the Wii and GameCube launcher and the game-copy helper it uses
+- name: Copy the Wii and GameCube launcher, the game-copy helper it uses and the back-to-menu watcher's source
   ansible.builtin.copy:
     src: "image/{{ item }}"
     dest: "{{ gaming_build_dir }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
-  loop: [dolphin-emu, homelab-game-copy]
+  loop: [dolphin-emu, homelab-game-copy, homelab-back-to-menu.cpp]
   register: gaming_dolphin
   when: not (ansible_check_mode and gaming_build_dirs is changed)
 

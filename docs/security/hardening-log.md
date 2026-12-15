@@ -168,6 +168,13 @@ fixed the same day:
 | Found 2026-12-14: the gateway's SSD 82 % full (41 GB free); 48 GB of it the raw data of SkyBot's October–November test campaign | a full root disk stops routing, Tailscale and training together | owner's yes 2026-12-14: the data of completed runs moved to the temp drive (`/mnt/temp_drive/archive`), that of dry runs, pilots and a stopped run deleted, with old pre-flight code copies; each run's records stay in place (training repository, ASS-013) |
 | Found 2026-12-14: the gateway has an older hand-made WireGuard tunnel (`wg0`, 2026-10-31, one laptop peer) outside Ansible. Its service is enabled but has never started: a line break in its config fails the parse at every boot (15 times). Its start-up commands would accept any forwarding from the tunnel and masquerade it out, and it uses the same port as the lab network | if it were ever repaired, a second way in that no role knows about, and a clash with the lab network's port | retired 2026-12-14 (owner's yes): service disabled, its file moved to a root-only backup on the gateway; no `wg0` interface or rules were ever present |
 
+## 2026-12-15: controllers in the games container
+
+| Finding | Risk | Fix |
+|---|---|---|
+| Motion controls need a controller with motion sensors; without `/dev/uhid` Sunshine could make only an Xbox pad, which has none | Wii games that need motion (bowling, dancing) cannot be played | owner's yes: the games container may open `/dev/uhid` (udev rule to its device group, the compose file's device list); the input devices made through it go to the container too, matched by path (a Bluetooth LE keyboard would match; the gateway has no Bluetooth); the host's HID drivers now parse virtual devices the container describes, a wider kernel surface than `/dev/uinput`, accepted ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
+| A hung game or a dialog no controller can answer left the stream stuck (choosing the Wii Menu: Dolphin's "Wii Menu missing" warning behind a hung game, a black screen) | only quitting Moonlight got out | `homelab-back-to-menu`: hold - and + for 2 s closes any game (never with LB or RB, Moonlight's leave combination); Dolphin closes on such a warning (`AbortOnPanicAlert`) |
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.

@@ -36,8 +36,15 @@ warning that leaves in the job's log and marks the job "affected" or "clean".
 * **The games container** holds everything a streaming device can reach:
   Sunshine (the stream), ES-DE (the games menu) and the emulators. It runs as
   uid 1500 with every capability dropped, no new privileges, a read-only root
-  file system, only the GPU, `/dev/uinput`, the sound devices and Sunshine's own
-  virtual controllers, and no Docker socket. It sees `/dev/input` read-only, but
+  file system, only the GPU, `/dev/uinput`, `/dev/uhid`, the sound devices and
+  Sunshine's own virtual controllers, and no Docker socket. `/dev/uhid` since
+  2026-12-15 (owner, for Wii motion controls): Sunshine makes controllers with
+  motion sensors (a Switch Pro or DualSense pad) through it, and the host's HID
+  drivers (hid-nintendo, hid-playstation) then parse a device the container
+  describes, more kernel code within its reach than `/dev/uinput` alone; accepted.
+  The input devices those drivers make are given to the container by where they
+  come from (under `/dev/uhid`), not by name; Bluetooth LE keyboards would come
+  through there too, and the gateway has no Bluetooth. It sees `/dev/input` read-only, but
   a udev rule gives only Sunshine's controllers to its group; the gateway's own
   keyboard and mouse stay root's (2026-12-02). Its files are pinned by checksum
   or digest.

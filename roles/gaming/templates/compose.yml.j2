@@ -23,6 +23,8 @@ services:
     devices:
       - nvidia.com/gpu=all
       - /dev/uinput
+      # Controllers with motion sensors (owner, 2026-12-15; ADR-0012)
+      - /dev/uhid
       - /dev/snd
     # Controllers from a stream: games read them directly, so they see the input
     # devices (read-only, with udev's device data) and may open input devices.

@@ -334,3 +334,14 @@ What reaches the games was measured first, on a stream from the onn box with two
 | The image holds them | the mapping files copied out of a created, never-started container | identical (SHA-256) to the ones tested offline; the start script carries the section |
 | Nothing left | the gaming play's dry run again | changed=0 |
 | In a game | a Wii game with the Joy-Con pair, a GameCube game, a RetroArch game, at the next start of gaming mode | pending (the owner) |
+
+### Back to the menu, the Wii Menu, and `/dev/uhid` (2026-12-15)
+
+| Control | Test | Result |
+|---|---|---|
+| The watcher's rules | its self-test (hold 1.5 s; once per hold; reset on release; not with LB or RB, Moonlight's leave combination; only games are closed), compiled with `-Wall -Wextra -Werror` on the Mac and with GCC 15 and `_FORTIFY_SOURCE=3` on the gateway | ALL PASS; the first image build stopped on two GCC warnings (file-name buffers, `poll` count), fixed |
+| In the image | the build runs the self-test; the binary copied out of a created, never-started container and run with `--self-test` | ALL PASS; the entrypoint starts it |
+| The Wii Menu | Dolphin's source: a missing Wii Menu raises a warning, behind which the game hangs; with `AbortOnPanicAlert` Dolphin exits instead | the seed and the existing settings carry `AbortOnPanicAlert = True` |
+| `/dev/uhid` for the games user only | `ls -l /dev/uhid`; the compose file's devices; the controllers rule | `root:gamingdev 0660`, `uhid` loaded; the compose file lists it; uhid-made input devices go to the device group by path |
+| Nothing left | the gaming play's dry run | changed=0 |
+| In a game | the combination, the Wii Menu, and motion | pending: at the next start of gaming mode, the Switch Pro pad is read and the mappings redone for it |

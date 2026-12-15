@@ -32,6 +32,12 @@ RUN readelf -h /opt/dolphin/bin/dolphin-emu | grep -q DYN || { echo "Dolphin is 
 RUN ldd /opt/dolphin/bin/dolphin-emu | awk '/=> \//{print $3}' | sort -u \
       | xargs realpath | xargs dpkg -S 2>/dev/null | cut -d: -f1 | sort -u > /opt/dolphin/runtime-packages \
  && test -s /opt/dolphin/runtime-packages
+# The back-to-menu watcher (hold - and + to leave any game), built with the same
+# compilers; the build stops unless its self-test passes (2026-12-15).
+COPY homelab-back-to-menu.cpp /src-homelab/
+RUN mkdir -p /opt/homelab-bin \
+ && g++ -std=c++17 -O2 -Wall -Wextra -Werror -o /opt/homelab-bin/homelab-back-to-menu /src-homelab/homelab-back-to-menu.cpp \
+ && /opt/homelab-bin/homelab-back-to-menu --self-test
 
 FROM {{ gaming_base_image }}
 ENV DEBIAN_FRONTEND=noninteractive
@@ -64,10 +70,11 @@ RUN set -e; cd /tmp/dl; unzip -q melonds.zip; mv melonDS*.AppImage melonds.AppIm
 # homelab-game-copy: a game is copied to the gateway's SSD at its first launch,
 # with a progress window (zenity), and played from there (gaming_copies_gb).
 COPY m64p dolphin-emu homelab-game-copy /usr/local/bin/
+COPY --from=dolphin /opt/homelab-bin/homelab-back-to-menu /usr/local/bin/
 RUN chmod 755 /usr/local/bin/m64p /usr/local/bin/dolphin-emu /usr/local/bin/homelab-game-copy
 # Every emulator the games menu uses must be on the search path and start, or the build stops
 # (found 2026-12-02: Dolphin, in /usr/games, was "not found" when launching a Wii game).
-RUN for b in dolphin-emu retroarch pcsx2-qt melonDS PPSSPPSDL mupen64plus m64p sunshine homelab-game-copy zenity; do \
+RUN for b in dolphin-emu retroarch pcsx2-qt melonDS PPSSPPSDL mupen64plus m64p sunshine homelab-game-copy homelab-back-to-menu zenity; do \
       command -v "$b" >/dev/null || { echo "not on the search path: $b"; exit 1; }; done; \
     v=$(QT_QPA_PLATFORM=offscreen HOME=/tmp timeout 10 /opt/dolphin/bin/dolphin-emu --version 2>&1); \
     echo "$v" | grep -q "{{ gaming_dolphin_commit[:7] }}" || { echo "Dolphin does not start: $v" | tail -n 3; exit 1; }; \

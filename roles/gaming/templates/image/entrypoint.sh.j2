@@ -100,6 +100,18 @@ if [ ! -e "$MARK" ]; then
   touch "$MARK"
 fi
 
+# Dolphin: a warning that would hang the game behind a dialog nobody can click
+# ("Could not launch the Wii Menu because it is missing", after the Wii Menu was
+# chosen in a game) closes Dolphin instead: the games menu comes back (2026-12-15).
+D="$HOME/.config/dolphin-emu/Dolphin.ini"
+if ! grep -q '^AbortOnPanicAlert' "$D"; then
+  if grep -q '^\[Interface\]' "$D"; then
+    sed -i '/^\[Interface\]/a AbortOnPanicAlert = True' "$D"
+  else
+    printf '[Interface]\nAbortOnPanicAlert = True\n' >> "$D"
+  fi
+fi
+
 eval "$(dbus-launch --sh-syntax)"
 # A window manager hands the keyboard back to the games menu when a game's
 # window closes; without one, focus stayed on nothing (found 2026-12-02 after
@@ -109,6 +121,9 @@ pulseaudio --start --exit-idle-time=-1 --disallow-exit 2>/dev/null || true
 
 sunshine /config/sunshine.conf &
 sunshine_pid=$!
+# Hold - and + (Back and Start) for 1.5 s on a controller: the running game
+# closes and the games menu comes back (homelab-back-to-menu, 2026-12-15).
+homelab-back-to-menu 2>> "$XDG_RUNTIME_DIR/back-to-menu.log" &
 # Sunshine stops first, so the stream's keyboard is gone before anything else.
 stop() {
   kill "$sunshine_pid" 2>/dev/null

@@ -52,10 +52,14 @@ only move around the menu.
 Controls are on screen under **How to play and how to stop**. In the menu, A
 chooses and B goes back. To leave the stream but keep the game running, hold
 Menu + View + LB + RB on a controller, or Ctrl+Option+Shift+Q (Mac) or
-Ctrl+Alt+Shift+Q (PC). From a game back to the menu: View + Menu (PS1, NES,
-SNES, Game Boy and Genesis so far); Wii and GameCube: Esc, which stops the game
-at once, so save first (Dolphin's own Stop key, which its Hotkey Settings can
-also put on a controller button). Dolphin asks nothing first: when it asked and
+Ctrl+Alt+Shift+Q (PC). From a game back to the menu: hold − and + (View + Menu)
+together for 2 seconds, in any game, even one that hangs (`homelab-back-to-menu` in
+the container closes it: politely, then by force after 4 seconds; not while LB or
+RB is held, which is the leave-the-stream combination). It stops the game at once,
+so save first. Choosing the Wii Menu inside a Wii game also comes back: no Wii Menu
+is installed, and Dolphin closes on that warning (`AbortOnPanicAlert`) instead of
+hanging behind a dialog nobody can click, which was a black screen (2026-12-15). On
+a keyboard, Wii and GameCube also stop with Esc. Dolphin asks nothing first: when it asked and
 the answer was "No", the game resumed but Dolphin wrongly believed its window
 had lost focus and ignored every control until the game was closed (measured
 2026-12-02). Its Background Input is on as well, so a lost focus can never
