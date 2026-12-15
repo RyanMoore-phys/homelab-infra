@@ -23,3 +23,8 @@ router_dns_upstreams: [1.1.1.1, 8.8.8.8]
 #     - {https_port: 443, target: "http://192.0.2.12:8080"}    # wiki on node1
 #     - {https_port: 8443, target: "http://192.0.2.12:3000"}   # Grafana on node1
 router_tailscale_serve: []
+
+# The port dnsmasq answers the lab's name lookups on. The lab port by default;
+# during step 2b of ADR-0013 it stays on the wired port until the nodes ask
+# through the lab network (part C), so their lookups never stop working.
+router_dns_if: "{{ lan_if }}"

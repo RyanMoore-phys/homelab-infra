@@ -6,3 +6,11 @@
 #         - {host: 192.0.2.12, options: "rw,sync,no_subtree_check,root_squash"}
 # Always name clients one by one; never export to a whole subnet or "*".
 nfs_exports: []
+
+# On a machine that uses the shared storage (tasks_from: client), in the
+# private inventory: the exported paths it mounts at the same path, from the
+# NFS server's lab address. Made by hand until ADR-0013 step 2b; these are the
+# options they had.
+#   nfs_mounts: [/srv/openmc]
+nfs_mounts: []
+nfs_mount_options: vers=4.2,proto=tcp,hard,_netdev,nofail

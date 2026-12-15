@@ -88,6 +88,25 @@
     - lab_mesh_ready | bool
     - "'router' in group_names"
 
+# Services listen on their lab-network address, which exists only once wg-lab
+# is up; this lets them start at boot before it is (ADR-0013 step 2b).
+- name: Let services bind their lab address before the lab network is up
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_nonlocal_bind
+    value: "1"
+    sysctl_file: /etc/sysctl.d/60-lab-mesh.conf
+    state: present
+
+# The nodes name each other in /etc/hosts (hand-made at install; now kept at
+# each machine's lab address). The gateway names them through Tailscale instead.
+- name: Name the lab machines by their lab addresses
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^\S+\s+{{ item }}\s*$'
+    line: "{{ hostvars[item].lab_ip }} {{ item }}"
+  loop: "{{ lab_mesh_members }}"
+  when: "'lab_nodes' in group_names"
+
 - name: Write the lab network's interface (netplan, systemd-networkd)
   ansible.builtin.template:
     src: 60-lab-mesh.yaml.j2
@@ -96,4 +115,21 @@
     group: root
     mode: "0600"
   when: lab_mesh_ready | bool
+  notify: Apply netplan
+
+# Part C of step 2b: the way out moves to the lab network, so the wired port
+# keeps only its address. Applied one machine at a time, under a rollback timer
+# (docs/runbooks/lab-network-cutover.md).
+- name: Leave the wired port only its address (the way out is the gateway, through the lab network)
+  ansible.builtin.template:
+    src: 00-wired.yaml.j2
+    dest: "{{ lab_mesh_wired_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    backup: true
+  when:
+    - lab_mesh_ready | bool
+    - lab_mesh_gateway | length > 0
+    - lab_mesh_gateway != inventory_hostname
   notify: Apply netplan

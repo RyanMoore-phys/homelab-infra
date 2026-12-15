@@ -147,7 +147,7 @@
     regexp: "^{{ item.regexp }}"
     line: "{{ item.line }}"
   loop:
-    - {regexp: 'interface=', line: "interface={{ lan_if }}"}
+    - {regexp: 'interface=', line: "interface={{ router_dns_if }}"}
     - {regexp: 'bind-dynamic', line: bind-dynamic}
     - {regexp: 'no-resolv', line: no-resolv}
   notify: Restart dnsmasq
@@ -200,6 +200,17 @@
   loop_control:
     label: "{{ item.key | regex_replace('^.*:', '') }}"
   when: router_tailscale_serve | length > 0
+
+# A command does not run in check mode, so the dry run says what it would publish.
+- name: Say which published services would change
+  ansible.builtin.debug:
+    msg: "publish port {{ item.https_port }} with a new target"
+  loop: "{{ router_tailscale_serve }}"
+  loop_control:
+    label: "{{ item.https_port }}"
+  when:
+    - ansible_check_mode
+    - ((item.https_port | string) ~ '=' ~ item.target) not in (router_serve_have | default([]))
 
 - name: Publish lab web services on the tailnet (HTTPS, tailnet only)
   ansible.builtin.command: "tailscale serve --bg --https={{ item.https_port }} {{ item.target }}"

@@ -34,6 +34,15 @@
   roles:
     - nfs_server
 
+# The shared storage's other clients (mounted by hand until ADR-0013 step 2b).
+- name: Mount the shared storage where it is used
+  hosts: all:!nfs_server
+  tasks:
+    - name: Mount the shared storage
+      ansible.builtin.import_role:
+        name: nfs_server
+        tasks_from: client
+
 - name: Mount the games share where it is used
   hosts: gaming:games_library
   tasks:

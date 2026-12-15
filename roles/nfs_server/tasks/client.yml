@@ -1,0 +1,17 @@
+---
+# On a machine that uses the shared storage: mount each path in nfs_mounts from
+# the NFS server's lab address (the games share has its own role).
+- name: Install the NFS client
+  ansible.builtin.apt:
+    name: nfs-common
+    state: present
+  when: nfs_mounts | length > 0
+
+- name: Mount the shared storage
+  ansible.posix.mount:
+    path: "{{ item }}"
+    src: "{{ hostvars[groups['nfs_server'][0]].lab_ip }}:{{ item }}"
+    fstype: nfs
+    opts: "{{ nfs_mount_options }}"
+    state: mounted
+  loop: "{{ nfs_mounts }}"

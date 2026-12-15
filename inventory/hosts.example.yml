@@ -6,6 +6,12 @@ all:
     lab_cidr: 192.0.2.0/24              # the lab switch
     home_cidr: 198.51.100.0/24          # the upstream / home network
     lab_mesh_cidr: 203.0.113.0/24       # the lab's own WireGuard network (lab_mesh role)
+    # ADR-0013 step 2b (docs/runbooks/lab-network-cutover.md): once the lab has
+    # moved onto its own network, lab_cidr is that network, each lab_ip is the
+    # machine's mesh_ip, lan_if is wg-lab, and the shared wire keeps its own name:
+    #   wire_cidr: 192.0.2.0/24
+    # Part C: every other member goes out and asks for names through this one.
+    #   lab_mesh_gateway: gateway
     my_laptop_key: "ssh-ed25519 <your laptop public key> laptop"
     gateway_key: "ssh-ed25519 <gateway public key> gateway"
     ci_runner_key: "ssh-ed25519 <runner public key> ci-runner"   # mounted into the runner container on node1
@@ -107,6 +113,7 @@ all:
           wire_if: eth0                 # its Ethernet port
           wire_ip: 192.0.2.12            # its address on that wire
           mesh_ip: 203.0.113.12          # its address on the lab network
+          nfs_mounts: [/srv/openmc]      # shared storage it mounts (nfs_server role, client tasks)
           # mesh_pubkey: "<printed by the first lab_mesh run>"
           ci_runner_from: ["192.0.2.12", "198.51.100.0/24"]
           # Prometheus runs in a container here: scraping this host's own exporter it

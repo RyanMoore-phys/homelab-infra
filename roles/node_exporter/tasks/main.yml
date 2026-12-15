@@ -81,3 +81,14 @@
     port: "{{ node_exporter_listen.split(':')[1] | int }}"
     timeout: 30
   when: not ansible_check_mode
+
+# The gateway's GPU exporter (nvidia_gpu_exporter) was installed by hand; this
+# keeps only its listen address in step with the lab address (ADR-0013 step 2b).
+- name: Keep the GPU exporter on the lab address
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/nvidia_gpu_exporter.service
+    regexp: '^(ExecStart=\S*nvidia_gpu_exporter .*--web\.listen-address=)\S+(.*)$'
+    line: '\g<1>{{ lab_ip }}:{{ gpu_exporter_port }}\g<2>'
+    backrefs: true
+  when: gpu_exporter_port is defined
+  notify: Restart the GPU exporter

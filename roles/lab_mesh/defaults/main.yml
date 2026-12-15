@@ -18,3 +18,16 @@ lab_mesh_members: "{{ groups['lab_mesh'] }}"
 # No peers outside the lab (owner, 2026-12-14): without Tailscale the way in is
 # the gateway's keyboard and screen, so WireGuard is accepted from the members'
 # wired addresses only.
+
+# Step 2b of ADR-0013, part C ("close the wire"): the member that is every
+# other member's way out. Set to the gateway's inventory name and each other
+# member sends its internet traffic and its name lookups to it through the lab
+# network, and its Ethernet port keeps only its address (no default route, no
+# name server). Empty: leave each machine's way out as it is.
+#   lab_mesh_gateway: main
+lab_mesh_gateway: ""
+# Where Ubuntu's installer put the wired port's settings (rewritten only when
+# lab_mesh_gateway is set; a dated copy is kept beside it, which netplan ignores).
+lab_mesh_wired_file: /etc/netplan/00-installer-config.yaml
+# The wired range's prefix length, for the address that stays on the port.
+#   wire_cidr: 192.0.2.0/24

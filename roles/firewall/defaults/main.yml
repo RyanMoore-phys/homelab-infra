@@ -19,3 +19,10 @@ firewall_rules: []
 #     - "allow 69/udp"
 #     - "allow from 192.0.2.13 to any port 2049"
 firewall_rules_absent: []
+
+# Docker publishes container ports through its own forwarding rules, which ufw's
+# input rules never see. On a Docker host, set this to the wired port and new
+# connections arriving on it are dropped before they reach a container
+# (ADR-0013 step 2b, part C); replies to the containers' own connections pass.
+#   firewall_docker_block_if: enp3s0f0
+firewall_docker_block_if: ""
