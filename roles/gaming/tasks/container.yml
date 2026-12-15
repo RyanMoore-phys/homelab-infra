@@ -123,7 +123,7 @@
     owner: root
     group: root
     mode: "0700"
-  loop: "{{ ['', 'downloads', 'controls', 'esde', 'esde/custom_systems', 'esde/gamelists', 'esde/gamelists/gaming']
+  loop: "{{ ['', 'downloads', 'controls', 'esde', 'esde/controls', 'esde/custom_systems', 'esde/gamelists', 'esde/gamelists/gaming']
             + (gaming_esde_emulators.keys() | map('regex_replace', '^', 'esde/gamelists/') | list) }}"
   register: gaming_build_dirs
 
@@ -159,6 +159,13 @@
     - {src: image/esde/dolphin-gfx.ini.j2, dest: esde/dolphin-gfx.ini}
     - {src: image/esde/dolphin.ini.j2, dest: esde/dolphin.ini}
     - {src: image/esde/melonDS.toml.j2, dest: esde/melonDS.toml}
+    # Controller mappings for Sunshine's virtual pad, installed once by the entrypoint (2026-12-15)
+    - {src: image/esde/controls/dolphin-WiimoteNew.ini.j2, dest: esde/controls/dolphin-WiimoteNew.ini}
+    - {src: image/esde/controls/dolphin-GCPadNew.ini.j2, dest: esde/controls/dolphin-GCPadNew.ini}
+    - {src: image/esde/controls/retroarch-pad.cfg.j2, dest: esde/controls/retroarch-pad.cfg}
+    - {src: image/esde/controls/pcsx2-pad1.ini.j2, dest: esde/controls/pcsx2-pad1.ini}
+    - {src: image/esde/controls/melonds-joystick.toml.j2, dest: esde/controls/melonds-joystick.toml}
+    - {src: image/esde/controls/mupen64plus.cfg.j2, dest: esde/controls/mupen64plus.cfg}
   loop_control:
     label: "{{ item.dest }}"
   register: gaming_files

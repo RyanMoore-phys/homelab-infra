@@ -321,3 +321,16 @@ Both shown as a dry run first and applied on the owner's "Apply both".
 | SkyBot's campaign data off the gateway's SSD | file count and total bytes on the temp drive against the move list, before anything was deleted | 105,665 files, 35,800,377,539 bytes, both matching; 0 bulk files left behind |
 | Records kept | stage folders and their json files before and after | 272 and 4,544, unchanged; the campaign's status reads as before |
 | Space | `df -h /` before and after | 82 % (41 GB free) to 60 % (90 GB free); the two research jobs on the gateway kept running |
+
+### Controllers in every emulator (2026-12-15)
+
+What reaches the games was measured first, on a stream from the onn box with two Joy-Cons: one controller, Sunshine's virtual Xbox Series pad (its Switch Pro pad needs `/dev/uhid`, which the container does not have); the onn joins the two Joy-Cons into it, the left stick from the left Joy-Con and the right stick from the right; every button pressed arrived by position except the left Joy-Con's arrows, which sent nothing.
+
+| Control | Test | Result |
+|---|---|---|
+| Mappings named as each emulator reads them | button, axis and setting names checked in the source of the versions in the image (Dolphin 2609b, PCSX2 2.8.2, melonDS 1.1, RetroArch's udev driver, Mupen64Plus's SDL input plugin) | each mapping uses them |
+| Installed once, keeping what it replaces | the start script's controller section run offline on copies of the games share's settings | every file updated, a `.bak-homelab-controls` beside each; PCSX2 keeps the keyboard binding beside the pad's; a second run changed nothing |
+| Applied | the gaming play on the gateway (owner's yes) | changed=3 (the build folder, 7 files, the image rebuilt), 0 failed |
+| The image holds them | the mapping files copied out of a created, never-started container | identical (SHA-256) to the ones tested offline; the start script carries the section |
+| Nothing left | the gaming play's dry run again | changed=0 |
+| In a game | a Wii game with the Joy-Con pair, a GameCube game, a RetroArch game, at the next start of gaming mode | pending (the owner) |

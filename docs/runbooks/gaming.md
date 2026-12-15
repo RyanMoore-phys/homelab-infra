@@ -21,7 +21,27 @@ afterwards. Why it is built this way: [ADR-0012](../decisions/0012-gaming-mode-o
 Stopping resumes the paused research jobs. "PC offline" in Moonlight afterwards
 is expected: Sunshine runs only while gaming mode is on.
 
-**Mapping your keyboard, mouse or controller:** the games menu's **Settings and
+**Controllers work straight away (2026-12-15).** Every controller, from any
+streaming device, reaches the games as one virtual Xbox Series pad, and every
+emulator comes mapped for it (installed once at a start of gaming mode; a copy of
+each file it replaced is kept beside it as `*.bak-homelab-controls`). By a
+Switch controller's labels:
+
+| Games | Mapping |
+|---|---|
+| Wii (Dolphin) | the right Joy-Con is the Wii Remote: A, ZR = B, X = 1, Y (or B) = 2, +, −, Home, its stick points (R stick click recentres), R shakes. The left Joy-Con is the Nunchuk: its stick, L = C, ZL = Z, stick click shakes |
+| GameCube (Dolphin) | A, B, X, Y as labelled; R = Z; ZL and ZR = L and R; sticks = control stick and C stick; ports 1-4 = controllers 1-4 |
+| PS2 (PCSX2) | by position (B = Cross, A = Circle, Y = Square, X = Triangle); the keyboard still works |
+| DS (melonDS) | as labelled; the D-pad also on the left stick |
+| NES to PS1 (RetroArch) | as labelled; the left stick also works the D-pad where the game's pad has no stick |
+| N64 (Mupen64Plus) | A, B; ZL = Z; right stick = C buttons |
+
+The onn box joins two Joy-Cons into one controller (left stick left, right stick
+right), which is what the Wii setup above expects. Its left Joy-Con's arrow
+buttons have not come through (2026-12-15); in RetroArch and melonDS the left
+stick also works the D-pad.
+
+**Changing a mapping, or a keyboard or mouse:** the games menu's **Settings and
 help** has a **Controls** entry for each emulator (Wii and GameCube: Dolphin;
 NES, SNES, Game Boy, GBA, PS1, Genesis: RetroArch; PS2: PCSX2; DS: melonDS;
 PSP: PPSSPP). Each opens that emulator's own settings without a game; map the
