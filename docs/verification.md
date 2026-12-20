@@ -372,3 +372,13 @@ Owner: make the model 4-bit, delete the 3-bit, tune it; "Don't test it, just mak
 | Idempotence | a second dry run | changed=0 |
 | Not done | the first start (it checks both files, about 42 GB, then loads) and any speed reading | open: measure once the RAM is 40 GB |
 
+
+### `ai status` once AI mode is off (2026-12-20)
+
+Owner: `ai status` still listed "research job 673 (cue_ab): requeued by AI mode" six days after the run, which read as if AI mode were busy. Each start empties the list of jobs it touched, and nothing emptied it at the end. Now, while AI mode is off, `ai status` (the state file) and `homelab-ai status` show only a job it has not resumed yet (the minute tick keeps retrying those); while it is on, every job it touched, as before.
+
+| Control | Test | Result |
+|---|---|---|
+| The filter | both copies (the state file's Python, `do_status`'s shell) run on a sample list: requeued, resumed, paused | off: only the paused job; on: all three; off with every job resumed, or no list: nothing shown |
+| The repo checks | `make test` | passed |
+| Applied | | pending (dry run first) |

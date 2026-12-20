@@ -481,7 +481,9 @@ idle_since = read("idle_since")
 paused = []
 for line in read("paused.tsv").splitlines():
     parts = line.split("\t")
-    if len(parts) >= 3:
+    # Once AI mode is off, only a job it has not resumed yet is news; the rest
+    # stayed on show for days after the run (2026-12-20).
+    if len(parts) >= 3 and (active or parts[2] == "paused"):
         paused.append({"id": parts[0], "name": parts[1], "action": parts[2]})
 print(json.dumps({
     "phase": env["PHASE"] if active else "off",
@@ -569,9 +571,13 @@ do_status() {
   else
     echo "AI mode: off"
   fi
-  if [ -s "$PAUSED" ]; then
+  # While AI mode is off, only the jobs it has not resumed yet (retried every minute).
+  local rows
+  if [ -e "$STATE/active" ]; then rows=$(cat "$PAUSED" 2>/dev/null)
+  else rows=$(awk -F'\t' '$3 == "paused"' "$PAUSED" 2>/dev/null); fi
+  if [ -n "$rows" ]; then
     echo "jobs paused by AI mode (id, name, now):"
-    awk -F'\t' '{printf "  %s  %s  %s\n", $1, $2, $3}' "$PAUSED"
+    awk -F'\t' '{printf "  %s  %s  %s\n", $1, $2, $3}' <<< "$rows"
   fi
   [ -s "$STATE/refused" ] && echo "last refusal: $(cat "$STATE/refused")"
   echo "memory free: $(avail_mb) MB"
