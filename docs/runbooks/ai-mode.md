@@ -143,17 +143,32 @@ The server and the gateway need none.
 ## Serve a model from the SSD
 The server reads the experts that do not fit in GPU memory again and again; from
 the spinning disk that was slow (1.4 to 6.6 tokens a second, 2026-12-14). Mark the
-model's file `ssd: true` in `ai_models` (Qwen4's is) and apply: the file is copied
-once to `/var/lib/homelab-ai/models` at low priority (about two minutes for 15.5 GB),
-and checked against its SHA-256 at the next start. The apply refuses if the SSD
+model's file `ssd: true` in `ai_models` (Qwen4's model and its n-gram table both
+are; an entry in `extra_files` takes its own `ssd: true`) and apply: the file is
+copied once to `/var/lib/homelab-ai/models` at low priority (about two minutes for
+15.5 GB), and checked against its SHA-256 at the next start. The apply refuses if the SSD
 would keep less than `ai_ssd_min_free_gb` (20 GB) free. To drop a copy: remove
 `ssd: true`, apply, then `sudo rm` the file there.
 
 ## Tune it
-* **Memory:** llama.cpp sizes the GPU/RAM split itself (`--fit`, on by default).
-  To force it, add `--n-cpu-moe <n>` to the model's `args`: the experts of the
-  first `n` layers stay in RAM. Raise `n` if the GPU runs out of memory; lower it
-  for speed.
+Qwen4's settings and the reason for each are beside its entry in
+`roles/ai/defaults/main.yml` (tuned 2026-12-20 for llama.cpp b13269, not yet
+measured).
+* **GPU/RAM split:** llama.cpp sizes it itself (`--fit`, on by default): the
+  experts stay in RAM and the GPU takes what fits, less `--fit-target` (512 MB).
+  Leave it automatic: a research job paused by AI mode keeps its GPU memory, so
+  the room changes from one start to the next, and `--fit` gives up as soon as
+  `-ngl`, `--cpu-moe`/`--n-cpu-moe` or `-ot` is set by hand. A fixed split (for
+  example `-ngl 99 --cpu-moe --moe-cache-mib 1024`) is faster only when the GPU
+  is free (`ai <model> --now`, or no research running), and fails to start
+  otherwise.
+* **Next to measure** (one change at a time, from the server's log):
+  `--spec-type draft-mtp --spec-draft-n-max 2` (MTP drafting; the head is in the
+  file), `-ub 2048`, and a newer llama.cpp (b13435 or later) for
+  `--moe-cache-fit`, which sizes a GPU cache of busy experts at each start.
+* **RAM:** the model asks for `memory_mb` free before it starts, never more than
+  70 % of the RAM; the server's ceiling is 85 % of the RAM (`ai_memory_max`).
+  Both follow a RAM upgrade without a change.
 * **Context:** `--ctx-size` (32768 here). A long conversation that no longer fits
   fails with an error: `/clear` and start again.
 * **Speed:** the server's log (`journalctl -u homelab-ai-server@<model>`) gives

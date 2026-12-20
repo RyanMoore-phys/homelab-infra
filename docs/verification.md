@@ -358,3 +358,17 @@ With `/dev/uhid`, Sunshine made the Joy-Cons a Switch Pro pad: the host's hid-ni
 | The image holds them | mapping files copied out of a created, never-started container | identical (SHA-256) to the tested ones |
 | Nothing left | the gaming play's dry run | changed=0 |
 | In a game | buttons in each emulator; motion in a Wii game | pending (the owner); motion waits on the onn's Moonlight |
+
+### Qwen4 at 4-bit, tuned (2026-12-20)
+
+Owner: make the model 4-bit, delete the 3-bit, tune it; "Don't test it, just make changes that you believe should work". So these are the checks of the change, not of the model's answers or speed (nothing was started).
+
+| Control | Test | Result |
+|---|---|---|
+| The file | ISTA-DASLab's `Q4_K_S` at commit 38e9fe2, read from its header before download | same build as the 3-bit (`qwen4exp`, MTP head, the same n-gram shard layout); 20,924,383,520 bytes; SHA-256 matched the published one |
+| The 3-bit | deleted (owner's request) after the new file matched | the temp drive's original and the SSD copy, 15.5 GB each; AI mode was off |
+| SSD copies | the apply's copy step and its 20 GB floor | model 20.9 GB and n-gram table 21.8 GB copied; 54 GiB left free |
+| Settings | the switch, the model's settings file, the server unit | `--ple` reads the SSD copy; flags `--fit-target 512 -fa on -ctk q8_0 -ctv q8_0 -np 1 -ub 1024`; each exists in llama.cpp b13269's argument list; asks for 10,738 MB on 15 GiB (70 % cap); `MemoryMax=85%` |
+| Idempotence | a second dry run | changed=0 |
+| Not done | the first start (it checks both files, about 42 GB, then loads) and any speed reading | open: measure once the RAM is 40 GB |
+

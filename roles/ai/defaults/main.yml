@@ -56,25 +56,47 @@ ai_ssd_min_free_gb: 20
 # publisher's SHA-256 before its first use, and again whenever its size or
 # time changes. `args` are llama-server options for this model only.
 ai_models:
-  # Qwen4-35B-A3B at IQ3_XXS, by ISTA-DASLab (IST Austria), from
-  # huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF at commit 5ad37d0.
-  # A mixture of experts (3B of 35B parameters per token) with a separate
-  # n-gram table read once per token, never held in GPU memory (--ple).
+  # Qwen4-35B-A3B at Q4_K_S (4-bit), by ISTA-DASLab (IST Austria), from
+  # huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF at commit 38e9fe2
+  # (20,924,383,520 bytes). It replaced the 3-bit IQ3_XXS (15.5 GB) on 2026-12-20,
+  # for the RAM upgrade to 40 GB. A mixture of experts (3B of 35B parameters per
+  # token) with a separate n-gram table read a few rows per token (--ple, the
+  # model's second shard; the same file serves every quantization).
   - name: qwen4-35b-a3b
-    file: qwen4-35b-a3b/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
-    sha256: 6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033
-    # 15.5 GB on the SSD; the n-gram table (one row a token) stays on the spinning disk.
+    file: qwen4-35b-a3b/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf
+    sha256: 1176f80cdc04a581ce8490405217ee98112fd96fec488d02d8bd6d4f4390f374
+    # Both files are served from the SSD (20.9 + 21.8 GB). The n-gram table is
+    # read at random, a few rows every token: from the spinning disk each miss
+    # costs a seek.
     ssd: true
     extra_files:
       - file: qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
         sha256: 537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e
+        ssd: true
+    # Speed (tuned 2026-12-20 for llama.cpp b13269, an 8 GB GPU; not yet measured):
+    # * GPU placement is left to llama.cpp's --fit (on by default): it keeps the
+    #   experts in RAM and fills the GPU with what fits. Paused research jobs keep
+    #   their GPU memory (about 3 GB each in December), so the room changes from
+    #   start to start; a fixed -ngl, --cpu-moe or --moe-cache-mib would fail to
+    #   start when it is short (and --fit gives up as soon as one is set).
+    # * --fit-target 512: half the default margin; nothing else may use the GPU
+    #   in AI mode (gaming mode is locked out, research is paused or gone).
+    # * 8-bit KV cache, one conversation slot (-np 1): more GPU room for weights.
+    # * -fa on: flash attention (needed for the 8-bit V cache).
+    # * -ub 1024: faster reading of long prompts (tool results), at a little GPU room.
+    # Not used: MTP drafting (--spec-type draft-mtp): with the experts in RAM each
+    # drafted token reads its own experts, so it may cost more than it saves;
+    # worth measuring once the RAM is in.
     args: >-
-      --ple {{ ai_models_dir }}/qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
+      --ple {{ ai_ssd_models_dir }}/qwen4-35b-a3b/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
+      --fit-target 512 -fa on -ctk q8_0 -ctv q8_0 -np 1 -ub 1024
       --ctx-size 32768 --jinja
-    # RAM it needs free (MB): the experts that do not fit on the GPU and the token
-    # table. A paused research job keeps its memory; while less than this is free,
-    # the newest paused job is requeued.
-    memory_mb: 10240
+    # RAM it needs free (MB): the experts it reads from RAM (about 19 GB, less what
+    # fits on the GPU), the n-gram table's busy rows and buffers. A paused research
+    # job keeps its memory; while less than this is free, the newest paused job is
+    # requeued. On 40 GB, two paused jobs leave room; on 16 GB the switch asks for
+    # 70 % of the RAM instead (as before) and the model runs anyway, more slowly.
+    memory_mb: 20480
   # DeepSeek-R1-Distill-Qwen-7B at Q4_K_M: the owner's own conversion with
   # llama.cpp (2026-10-31) from deepseek-ai's weights beside it on the disk, which
   # match deepseek-ai's published SHA-256 (both files, checked 2026-12-14). No
@@ -90,10 +112,14 @@ ai_models:
 ai_default_model: qwen4-35b-a3b
 
 # Free memory a model needs before it starts (MB), unless its entry says
-# (memory_mb). With less, it starts anyway and logs it. The server's own
-# ceiling keeps about 2 GB for routing.
+# (memory_mb). The switch never asks for more than 70 % of this machine's RAM,
+# so a model larger than the machine does not requeue every paused job; with
+# less free, it starts anyway and logs it.
 ai_memory_needed_mb: 10240
-ai_memory_max: 13G
+# The server's memory ceiling, as a share of this machine's RAM (systemd reads
+# it at each start, so it follows a RAM upgrade): 85 % keeps about 2.4 GB for
+# routing on 16 GB, about 6 GB on 40 GB.
+ai_memory_max: 85%
 
 # How AI mode ends:
 # * started from a terminal (`ai <model>`): when no terminal session holds it.

@@ -66,7 +66,16 @@ idle_limit() { if held; then echo "$IDLE_HELD_S"; else echo "$IDLE_S"; fi; }
 
 # A value from a model's settings file (KEY="value" lines), read, never run.
 conf() { sed -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" "$MODEL_CONF/$1.env" 2>/dev/null; }
-need_mb() { local n; n=$(conf "$1" AI_MEMORY_MB); echo "${n:-$NEED_MB}"; }
+# The memory a model asks for before it starts, never more than 70 % of this
+# machine's RAM: on a smaller machine the model runs anyway (more slowly, reading
+# from disk) instead of requeuing every paused job to make room it cannot get.
+need_mb() {
+  local n cap
+  n=$(conf "$1" AI_MEMORY_MB); n=${n:-$NEED_MB}
+  cap=$(awk '/^MemTotal:/ {print int($2 / 1024 * 0.7)}' /proc/meminfo)
+  if [ -n "$cap" ] && [ "$n" -gt "$cap" ]; then n=$cap; fi
+  echo "$n"
+}
 
 campaign_busy() {
   [ -n "$CAMPAIGN_SERVICE" ] || return 1

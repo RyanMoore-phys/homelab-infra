@@ -191,6 +191,19 @@ gateway cannot run anything itself.
   56 GB free; at least 20 GB must stay free); the n-gram table, read once a token,
   stays on the spinning disk (owner 2026-12-14). From the SSD, still beside one
   paused job: 10.5 to 12.9 tokens a second written, 19 to 41 read; loading 37 s.
+* **4-bit, both files on the SSD, tuned** (owner 2026-12-20, before the RAM goes
+  from 16 to 40 GB; "Don't test it, just make changes that you believe should
+  work"): Qwen4 is now ISTA-DASLab's Q4_K_S (20.9 GB, same repository and n-gram
+  table; the 3-bit file was deleted). The n-gram table moved to the SSD too: it
+  is read at random, a few rows a token, and every miss on the spinning disk is a
+  seek. Placement stays with llama.cpp's `--fit`, because paused research jobs
+  keep their GPU memory (about 3 GB each that day) and a fixed placement would
+  fail to start when it is short; it gets more room from an 8-bit KV cache, one
+  slot and a 512 MB margin. MTP drafting is left out (each drafted token reads its
+  own experts from RAM). The switch now asks for at most 70 % of the RAM and the
+  server's ceiling is 85 % of it, so both follow the RAM upgrade with no change.
+  Until the RAM is in, the 4-bit model is likely slower than the 3-bit was (its
+  experts do not fit in 16 GB). **Not measured yet.**
 * No Start/Stop buttons on Grafana yet; `ai <model>` and `ai off` start and stop
   it from any device.
 * SkyBot's rule against outside-model weights in its brain (its ADR-016) is
