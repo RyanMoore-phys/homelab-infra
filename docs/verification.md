@@ -381,4 +381,6 @@ Owner: `ai status` still listed "research job 673 (cue_ab): requeued by AI mode"
 |---|---|---|
 | The filter | both copies (the state file's Python, `do_status`'s shell) run on a sample list: requeued, resumed, paused | off: only the paused job; on: all three; off with every job resumed, or no list: nothing shown |
 | The repo checks | `make test` | passed |
-| Applied | | pending (dry run first) |
+| Applied | the ai play (owner's yes), after a dry run that changed only the switch | changed=1 (the switch), no restart; 0 failed |
+| On the gateway | `ai status` and `ai list` from the Mac after the minute tick | "AI mode is off" with no job line (job 673 gone) |
+| Nothing left | a second dry run | changed=0 |
