@@ -95,8 +95,9 @@ it wants:
 
 Say no, and you can tell it why. It never reads outside that folder. It asks
 before reading anything that looks like a key or private values, and may not
-change such files. It cannot fetch lab, tailnet or private addresses. With `-p`
-nobody is there to ask, so it declines every action.
+change such files. Recursive search skips symbolic links so an alias cannot
+bypass the folder or secret checks. It cannot fetch lab, tailnet or private
+addresses. With `-p` nobody is there to ask, so it declines every action.
 
 Treat its answers as you would a stranger's: read a command before you allow it.
 What it reads (files, command output, web pages) can contain instructions meant

@@ -47,6 +47,7 @@ import socket
 import subprocess
 import signal
 import ssl
+import stat
 import sys
 import threading
 import time
@@ -442,6 +443,22 @@ class Workspace:
                 yield os.path.join(dirpath, name)
 
 
+def open_search_file(path, flags):
+    """Open a canonical search path without following links in any component."""
+    parts = path.split(os.sep)[1:]
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(os.sep, directory_flags)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, directory_flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        # A special file such as a FIFO must not block the open before fstat.
+        return os.open(parts[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
 class Html2Text(html.parser.HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "template"}
     BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "section", "article"}
@@ -668,14 +685,20 @@ class Agent:
             rx = re.compile(pattern)
         except re.error as err:
             raise Fail(f"bad regular expression: {err}") from None
+        if os.open not in os.supports_dir_fd or not all(
+                hasattr(os, flag) for flag in ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")):
+            raise Fail("search requires support for opening files without following symbolic links")
         self.note(f"search {pattern!r} in {self.ws.rel(start)}")
         hits = []
         files = [start] if os.path.isfile(start) else self.ws.walk(start)
         for full in files:
-            if self.ws.is_secret(full) or os.path.getsize(full) > MAX_READ_BYTES:
+            if self.ws.is_secret(full):
                 continue
             try:
-                with open(full, encoding="utf-8") as f:
+                with open(full, encoding="utf-8", opener=open_search_file) as f:
+                    info = os.fstat(f.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_READ_BYTES:
+                        continue
                     for n, line in enumerate(f, 1):
                         if rx.search(line):
                             hits.append(f"{self.ws.rel(full)}:{n}: {line.rstrip()[:300]}")
