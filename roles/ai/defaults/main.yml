@@ -107,6 +107,10 @@ ai_models:
   - name: deepseek-r1-7b
     file: qwen-r1-7b/r1-7b-q4_k_m.gguf
     sha256: 2ea88c450aa6b0b540781e93de45c33eb9c3ffa3ab43b67c475c94b918eb710d
+    # On the SSD (4.7 GB): its folder on the models' disk is the owner's and
+    # private, so the server could not open it there (2026-12-20); the copy is
+    # readable by the server and loads faster.
+    ssd: true
     args: --ctx-size 16384 --jinja
     memory_mb: 3072
 ai_default_model: qwen4-35b-a3b

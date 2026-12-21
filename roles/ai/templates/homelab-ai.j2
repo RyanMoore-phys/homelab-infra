@@ -38,6 +38,10 @@ PUBLIC="{{ ai_public_state_dir }}"
 REQUESTS="{{ ai_request_dir }}"
 HOLDS="{{ ai_request_dir }}/holds"
 UNIT_PREFIX=homelab-ai-server@
+# The model server's user: every model file must be readable by it, not only by root.
+SERVER_USER="{{ ai_user }}"
+# Why the last verify_model failed, for the refusal.
+VERIFY_WHY=""
 # The overrides exist for tests only.
 NEED_MB=${HOMELAB_AI_NEED_MB:-{{ ai_memory_needed_mb }}}
 IDLE_S=${HOMELAB_AI_IDLE_S:-$(( {{ ai_idle_minutes }} * 60 ))}
@@ -113,6 +117,26 @@ refuse() {
   echo "refused: $1" >&2
   write_metrics
   exit 3
+}
+
+# AI mode turned on, but its model could not start. The reason is kept as a
+# refusal, so every `ai` waiting for it says why at once and `ai status` keeps it
+# (2026-12-20: it ended with no reason the person could see).
+start_failed() {
+  echo "$1" > "$STATE/refused"
+  now > "$STATE/refused_at"
+  log "could not start: $1"
+  do_off "$1"
+}
+
+# The first error the model server logged in its last run (llama.cpp's lines
+# start with a time and a level letter).
+server_error() {
+  local id
+  id=$(systemctl show -p InvocationID --value "$(unit "$1")" 2>/dev/null)
+  [ -n "$id" ] || return 0
+  journalctl -o cat --no-pager "_SYSTEMD_INVOCATION_ID=$id" 2>/dev/null |
+    sed -n -E 's/^[0-9.]+ E +//p' | head -n 1 | cut -c1-200
 }
 
 drain() {
@@ -217,12 +241,18 @@ fresh_holds() {
 # take minutes.
 verify_model() {
   local name="$1" item rel sum path stamp marker actual
+  VERIFY_WHY=""
   mkdir -p "$STATE/verified"
   for item in $(conf "$name" AI_FILES); do
     rel=${item%%:*}; sum=${item##*:}
     # A full path: a copy on the SSD; otherwise a file on the models' disk.
     case "$rel" in /*) path="$rel" ;; *) path="$MODELS_DIR/$rel" ;; esac
-    if [ ! -f "$path" ]; then say "missing model file $path"; return 1; fi
+    if [ ! -f "$path" ]; then VERIFY_WHY="missing model file $path"; say "$VERIFY_WHY"; return 1; fi
+    # This check runs as root, the server does not: a file only its owner could
+    # read passed here and then failed to load (2026-12-20).
+    if ! runuser -u "$SERVER_USER" -- test -r "$path"; then
+      VERIFY_WHY="the model server's user ($SERVER_USER) cannot read $path"; say "$VERIFY_WHY"; return 1
+    fi
     stamp="$(stat -c '%s %Y' "$path") $sum"
     marker="$STATE/verified/${rel//\//_}"
     if [ -f "$marker" ] && [ "$(cat "$marker")" = "$stamp" ]; then continue; fi
@@ -230,7 +260,9 @@ verify_model() {
     echo "$name" > "$STATE/checking"; write_state
     actual=$(nice -n 10 ionice -c3 sha256sum "$path" | cut -d' ' -f1)
     rm -f "$STATE/checking"
-    if [ "$actual" != "$sum" ]; then say "$rel does NOT match its published SHA-256"; write_state; return 1; fi
+    if [ "$actual" != "$sum" ]; then
+      VERIFY_WHY="$rel does NOT match its published SHA-256"; say "$VERIFY_WHY"; write_state; return 1
+    fi
     echo "$stamp" > "$marker"
     log "$rel matches its published SHA-256"
   done
@@ -242,13 +274,13 @@ start_if_ready() {
   local name need
   [ "$(running_here | wc -l)" -eq 0 ] || return 0
   name=$(model)
-  if ! verify_model "$name"; then do_off "the model files did not check out"; return 1; fi
+  if ! verify_model "$name"; then start_failed "${VERIFY_WHY:-the model files did not check out}"; return 1; fi
   # The GPU's memory-sharing device appears on first use; make sure it exists.
   nvidia-modprobe -u -c=0 > /dev/null 2>&1 || true
   need=$(need_mb "$name")
   [ "$(avail_mb)" -ge "$need" ] || log "memory short: $(avail_mb) MB free, about $need MB needed; starting anyway"
   if ! systemctl start "$(unit "$name")"; then
-    do_off "the model server did not start"; return 1
+    start_failed "the model server did not start"; return 1
   fi
   echo starting > "$STATE/phase"; now > "$STATE/idle_since"; rm -f "$STATE/tokens"
   say "starting the model server ($name); loading takes a few minutes"
@@ -295,7 +327,7 @@ do_on() {
   # quick ones again under the lock that gaming mode also takes.
   refuse_if_busy
   # Before anything is paused: a model that fails its check never touches research.
-  verify_model "$name" || refuse "the files of $name did not check out (see $LOG)"
+  verify_model "$name" || refuse "${VERIFY_WHY:-the files of $name did not check out (see $LOG)}"
   exec 8> "$GPU_LOCK"
   flock -w 60 8 || refuse "gaming mode is starting or stopping; try again in a minute"
   refuse_if_busy
@@ -356,7 +388,7 @@ check_idle() {
 }
 
 do_tick() {
-  local name
+  local name why err
   if [ -e "$STATE/active" ]; then
     name=$(model)
     # Held by terminal sessions: it ends when the last one is gone.
@@ -367,7 +399,13 @@ do_tick() {
         waiting) start_if_ready ;;
         starting|serving)
           if ! systemctl is-active --quiet "$(unit "$name")"; then
-            do_off "the model server stopped ($(systemctl show -p Result --value "$(unit "$name")" 2>/dev/null))"
+            why="the model server stopped ($(systemctl show -p Result --value "$(unit "$name")" 2>/dev/null))"
+            if [ "$(phase)" = starting ]; then
+              err=$(server_error "$name")
+              start_failed "$why while loading${err:+: $err}"
+            else
+              do_off "$why"
+            fi
           else
             if [ "$(phase)" = starting ] && server_get /health > /dev/null; then
               echo serving > "$STATE/phase"; say "serving $name"

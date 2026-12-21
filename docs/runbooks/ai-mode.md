@@ -132,7 +132,10 @@ The server and the gateway need none.
 ## Add a model
 1. Download its GGUF file(s) into `/mnt/temp_drive/models/<name>/`, from the
    official publisher or a widely used quantizer, and note each file's published
-   SHA-256 (Hugging Face shows it per file).
+   SHA-256 (Hugging Face shows it per file). The model server runs as its own
+   user, so the file and every folder above it must be readable by others (or
+   mark it `ssd: true`: the SSD copy is). AI mode refuses to start a model whose
+   file that user cannot read, and says so.
 2. Add an entry to `ai_models` in `roles/ai/defaults/main.yml`:
    * `name`, `file` and `sha256`;
    * `extra_files` for any other file;
@@ -190,6 +193,8 @@ release and apply.
 | `AI mode refused: …` | the reason; `sudo homelab-ai status`; `/var/log/homelab-ai.log` |
 | Waits for ever | `ai status` lists the jobs it waits for; `ai <model> --now` requeues them |
 | `the log folder on the models' disk is missing` | the temp drive is not mounted: `findmnt /mnt/temp_drive` |
-| The server stopped | `journalctl -u homelab-ai-server@<model>`; AI mode turned itself off and the log says why |
+| `cannot start AI mode: the model server stopped (…) while loading: …` | the server's first error is quoted; the rest is in `journalctl -u homelab-ai-server@<model>`. `ai status` keeps it as the last refusal until the next start |
+| `the model server's user (llm) cannot read …` | the file or a folder above it is private: mark the model `ssd: true` and apply, or make the file readable |
+| The server stopped while serving | `journalctl -u homelab-ai-server@<model>`; AI mode turned itself off and the log says why |
 | Out of GPU memory at load | add `--n-cpu-moe 32` (or higher) to the model's `args` |
 | "does NOT match its published SHA-256" | the file is damaged or not the published one: download it again |

@@ -384,3 +384,16 @@ Owner: `ai status` still listed "research job 673 (cue_ab): requeued by AI mode"
 | Applied | the ai play (owner's yes), after a dry run that changed only the switch | changed=1 (the switch), no restart; 0 failed |
 | On the gateway | `ai status` and `ai list` from the Mac after the minute tick | "AI mode is off" with no job line (job 673 gone) |
 | Nothing left | a second dry run | changed=0 |
+
+### The 7B would not load, and nothing said why (2026-12-20)
+
+Owner: `ai deepseek-r1-7b`, answered p, "the model never started, just exited", and `ai status` said only "AI mode is off". Main's log: on, jobs paused, server started, then "off (the model server stopped (exit-code))" 12 and 55 seconds later. The server's journal: `failed to open GGUF file '…/qwen-r1-7b/r1-7b-q4_k_m.gguf' (Permission denied)`. The file and its folder on the temp drive are the owner's and private (0600 and 0700, from 31 October); the server runs as `llm`. The file check runs as root, so it passed. Qwen4 is not affected (both its files are on the SSD, 0644; not tried today).
+
+Fixes: the 7B is served from the SSD (`ssd: true`, copied by root, 0644). The switch checks that the server's user can read every model file and refuses with that reason. When a started model fails to load, the reason (the result and the server's first error line) is kept as a refusal, so `ai` prints it at once instead of "AI mode did not start" after two minutes, and `ai status` shows it. The client is unchanged (0.1.3 already prints a refusal).
+
+| Control | Test | Result |
+|---|---|---|
+| The cause | main's AI mode log and the server's journal (owner's yes to read them) | Permission denied on the 7B file, both tries; paused jobs were resumed each time |
+| The error line | the extraction run on the journal's own lines, and on an empty journal | the first `E` line without its time and level; nothing when there is none, and the message still reads whole |
+| The repo checks | `make test` | passed |
+| Applied | | pending (dry run first) |
