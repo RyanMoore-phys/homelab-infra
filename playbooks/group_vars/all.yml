@@ -26,6 +26,9 @@ node_exporter_textfile_dir: /var/lib/prometheus/node-exporter
 
 # Alerts reach the owner's phone through ntfy on the gateway. Shared because
 # both ends use them: ntfy (gateway) and Alertmanager (node1).
+# The publishing path must use this WireGuard interface (ADR-0013).
+lab_mesh_if: wg-lab
+alerting_ntfy_host: "{{ groups['router'][0] }}"
 ntfy_port: 2586
 ntfy_alert_topic: homelab-alerts
 ntfy_heartbeat_topic: homelab-heartbeat

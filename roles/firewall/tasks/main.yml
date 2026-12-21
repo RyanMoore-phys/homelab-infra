@@ -65,16 +65,21 @@
     - ("ufw " ~ item) in firewall_added.stdout_lines
   changed_when: true
 
-- name: Keep new connections from the wired port away from Docker's published ports
+- name: Protect traffic forwarded by Docker
   ansible.builtin.blockinfile:
     path: /etc/ufw/after.rules
     marker: "# {mark} homelab: wired port to Docker (firewall role)"
     insertbefore: '^COMMIT'
     block: |
       :DOCKER-USER - [0:0]
+      {% if 'monitoring' in group_names %}
+      -A DOCKER-USER ! -o {{ lab_mesh_if }} -d {{ hostvars[alerting_ntfy_host].mesh_ip }} -p tcp --dport {{ ntfy_port }} -j DROP
+      {% endif %}
+      {% if firewall_docker_block_if | length > 0 %}
       -A DOCKER-USER -i {{ firewall_docker_block_if }} -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
       -A DOCKER-USER -i {{ firewall_docker_block_if }} -j DROP
-  when: firewall_docker_block_if | length > 0
+      {% endif %}
+  when: "'monitoring' in group_names or firewall_docker_block_if | length > 0"
   notify: Reload ufw
 
 - name: Turn the firewall on

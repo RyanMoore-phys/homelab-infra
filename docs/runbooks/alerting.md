@@ -25,7 +25,28 @@ Prometheus (node1) ──rules──► Alertmanager (node1) ──webhook + tok
 | Service tokens | `/etc/ntfy/alertmanager.token`, `/etc/ntfy/watchdog.token` on the gateway, root-only; Alertmanager's copy is `/srv/monitoring/alertmanager/ntfy_token` on node1 |
 | Watchdog | `/usr/local/sbin/homelab-watchdog`, `homelab-watchdog.timer`, state in `/var/lib/homelab-watchdog/state` (gateway) |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:50c07376b3228157b4dc64a5711adb7a39b1ffe95dd271f4b0d339fdc264b71e -->
+
+## Webhook transport
+
+Alertmanager sends its publish token and alert body by HTTP inside the lab’s
+WireGuard tunnel. Move the gateway’s ntfy listener to its WireGuard address
+before deploying Alertmanager; use [Part B of the cutover](lab-network-cutover.md#part-b).
+The role refuses the old wired inventory. The monitoring host’s Docker
+firewall also drops traffic to the ntfy webhook endpoint if the route leaves
+through another interface. Alertmanager does not follow webhook redirects.
+The phone still uses the gateway’s tailnet HTTPS endpoint.
+
+Run `make check` before applying. After the approved apply, check that a test
+alert reaches the phone and that the gateway receives heartbeats. If this
+installation previously sent webhooks over the shared wire, rotate the
+Alertmanager token using the steps below after confirming the cutover.
+
 ## Phone setup (once)
+
+<!-- /coderabbit-ai-generated:v1 -->
 1. Install the ntfy app. In its settings, add the server
    `https://<gateway's tailnet name>:8444`. The phone must be on the tailnet.
 2. Make the owner's read login on the gateway, then type its password:

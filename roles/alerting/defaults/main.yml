@@ -8,6 +8,5 @@ alerting_alertmanager_dir: /srv/monitoring/alertmanager
 alerting_alertmanager_image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
 # The monitoring stack's Docker network, which Prometheus is on.
 alerting_monitor_network: skybot-monitor_default
-# Where ntfy runs (the gateway) and how Alertmanager reaches it: its lab address.
-alerting_ntfy_host: "{{ groups['router'][0] }}"
-alerting_ntfy_url: "http://{{ hostvars[alerting_ntfy_host].lab_ip }}:{{ ntfy_port }}"
+# Use the gateway's WireGuard address, never its wired address (ADR-0013).
+alerting_ntfy_url: "http://{{ hostvars[alerting_ntfy_host].mesh_ip }}:{{ ntfy_port }}"

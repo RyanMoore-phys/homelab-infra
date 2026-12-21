@@ -1,3 +1,58 @@
+- name: Require the WireGuard publishing endpoint
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname in groups.get('lab_mesh', [])
+      - alerting_ntfy_host in groups.get('lab_mesh', [])
+      - hostvars[alerting_ntfy_host].mesh_ip is defined
+      - hostvars[alerting_ntfy_host].mesh_pubkey is defined
+      - hostvars[alerting_ntfy_host].lab_ip == hostvars[alerting_ntfy_host].mesh_ip
+      - hostvars[alerting_ntfy_host].mesh_ip != hostvars[alerting_ntfy_host].wire_ip
+      - alerting_ntfy_url == ('http://' ~ hostvars[alerting_ntfy_host].mesh_ip ~ ':' ~ ntfy_port)
+    fail_msg: >-
+      Alertmanager requires ntfy on the gateway's WireGuard address.
+      Follow Part B of docs/runbooks/lab-network-cutover.md.
+    quiet: true
+
+- name: Verify the active WireGuard route and Docker egress guard before installing webhooks
+  when: not ansible_check_mode
+  block:
+    - name: Look up the route to ntfy
+      ansible.builtin.command:
+        argv: [ip, -4, -j, route, get, "{{ hostvars[alerting_ntfy_host].mesh_ip }}"]
+      register: alerting_ntfy_route
+      changed_when: false
+
+    - name: Require the ntfy route to use the lab interface
+      ansible.builtin.assert:
+        that: (alerting_ntfy_route.stdout | from_json | first).dev | default('') == lab_mesh_if
+        fail_msg: The route to ntfy must use the lab WireGuard interface.
+        quiet: true
+
+    - name: Read the WireGuard peer routes
+      ansible.builtin.command:
+        argv: [wg, show, "{{ lab_mesh_if }}", allowed-ips]
+      register: alerting_ntfy_peers
+      changed_when: false
+      no_log: true
+
+    - name: Require the gateway's WireGuard peer to own the ntfy address
+      ansible.builtin.assert:
+        that: >-
+          alerting_ntfy_peers.stdout is search(
+            '(?m)^' ~ (hostvars[alerting_ntfy_host].mesh_pubkey | regex_escape) ~ '[ \t]+(?:[^\n]*[ \t])?'
+            ~ ((hostvars[alerting_ntfy_host].mesh_ip ~ '/32') | regex_escape) ~ '([ \t]|$)')
+        fail_msg: The gateway's WireGuard peer must own the ntfy address.
+        quiet: true
+
+    - name: Verify the forwarding hook and the rule blocking ntfy traffic off the tunnel
+      ansible.builtin.command:
+        argv: "{{ ['iptables', '-C'] + item }}"
+      loop:
+        - [FORWARD, -j, DOCKER-USER]
+        - [DOCKER-USER, '!', -o, "{{ lab_mesh_if }}", -d, "{{ hostvars[alerting_ntfy_host].mesh_ip }}",
+           -p, tcp, --dport, "{{ ntfy_port | string }}", -j, DROP]
+      changed_when: false
+
 - name: Make the rules and Alertmanager directories
   ansible.builtin.file:
     path: "{{ item }}"
