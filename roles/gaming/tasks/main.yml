@@ -36,8 +36,8 @@
   ansible.builtin.copy:
     dest: /etc/tmpfiles.d/homelab-gaming.conf
     content: |
-      # Managed by Ansible (gaming role). Where "on" and "off" requests arrive; the
-      # games container's user may write here (Stop gaming, Quit Game), nothing more.
+      # Managed by Ansible (gaming role). Stop requests from the games container
+      # arrive here (Stop gaming, Quit Game). Start uses the button service directory.
       d {{ gaming_request_dir }} 0770 root {{ gaming_group }} -
       # The display's X cookie, readable only by the games container's user.
       d {{ gaming_x_dir }} 0755 root root -

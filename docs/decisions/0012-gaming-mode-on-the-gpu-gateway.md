@@ -53,10 +53,19 @@ warning that leaves in the job's log and marks the job "affected" or "clean".
   container uses the host's network and ufw decides who reaches it: only the
   tailnet.
 * **RomM** on node1, on the games share, published over HTTPS by the gateway.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0432215ade34e3b751a5f72c68b4716daa448af32ee22d0074111d0e2ad26ac8 -->
+
 * **The Start/Stop buttons** are a small service on the gateway: its own
   unprivileged user, sandboxed by systemd, localhost only, published over
   HTTPS. It takes a token and only Grafana's two addresses as origins, and its
   one power is writing "on" or "off" into a folder the switch reads.
+  The switch accepts start requests only from that private folder. The
+  container's separate folder accepts stop requests so the games menu and
+  Moonlight can end a session without gaining permission to start one.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **A compromised TV or streaming box:**
 * It may join the tailnet only under a tag whose access rule allows Sunshine's

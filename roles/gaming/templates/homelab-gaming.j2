@@ -7,9 +7,8 @@
 #   homelab-gaming off [why]   stop the games, resume the Slurm work
 #   homelab-gaming tick        every minute: stop when idle, retry resumes,
 #                              check resumed jobs, publish metrics
-#   homelab-gaming request     act on the request file ("on" or "off"), written
-#                              by the Start/Stop button, Moonlight's Quit Game
-#                              and the "Stop gaming" entry in the games menu
+#   homelab-gaming request     act on Start/Stop button requests and stop requests
+#                              from Moonlight or the games menu
 #   homelab-gaming status      print the state
 #
 # Paused jobs are suspended (frozen, nothing lost) unless their name says they
@@ -277,6 +276,7 @@ do_tick() {
 }
 
 # Each request file is read and removed; a refusal of one does not stop the other.
+# Only the button service can ask to start. The container can only ask to stop.
 do_request() {
   local f r
   for f in "$REQUEST" "$API_REQUEST"; do
@@ -284,7 +284,13 @@ do_request() {
     r=$(head -c 16 "$f" | tr -d '[:space:]')
     rm -f "$f"
     case "$r" in
-      on) (do_on) ;;
+      on)
+        if [ "$f" = "$API_REQUEST" ]; then
+          (do_on)
+        else
+          log "ignored a start request from the stop-only channel"
+        fi
+        ;;
       off) do_off "requested" ;;
       *) log "ignored a request that was neither on nor off" ;;
     esac
