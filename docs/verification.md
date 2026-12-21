@@ -396,4 +396,7 @@ Fixes: the 7B is served from the SSD (`ssd: true`, copied by root, 0644). The sw
 | The cause | main's AI mode log and the server's journal (owner's yes to read them) | Permission denied on the 7B file, both tries; paused jobs were resumed each time |
 | The error line | the extraction run on the journal's own lines, and on an empty journal | the first `E` line without its time and level; nothing when there is none, and the message still reads whole |
 | The repo checks | `make test` | passed |
-| Applied | | pending (dry run first) |
+| Applied | the ai play (owner's yes), after a dry run showing the 7B's SSD folder, its settings file and the switch | changed=4 (those three and the 4.7 GB copy); no restart; 0 failed; 50 GB left on the SSD |
+| Readable by the server | `runuser -u llm -- test -r` on every model file, and on the 7B's old path as a control | all three files readable (0644, root); the old path not readable, so the check tells them apart |
+| Nothing left | a second dry run | changed=0 |
+| A real start | `ai deepseek-r1-7b` | pending (the owner; it pauses research jobs) |
