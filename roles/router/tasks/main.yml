@@ -111,19 +111,30 @@
     comment: lab may not reach home LAN 2026-11-21
   when: router_block_home_lan
 
-- name: Except Tailscale's direct paths (UDP from each node's WireGuard port), above the deny
-  community.general.ufw:
-    rule: allow
-    route: true
-    interface_in: "{{ lan_if }}"
-    interface_out: "{{ wan_if }}"
-    from_ip: "{{ lab_cidr }}"
-    from_port: "{{ firewall_tailscale_port | default(41641) | string }}"
-    to_ip: "{{ home_cidr }}"
-    proto: udp
-    insert: 1
-    comment: tailscale direct paths 2026-11-21
-  when: router_block_home_lan
+# Retired 2026-12-21: UDP from Tailscale's port was allowed past the deny, but a
+# source port says nothing about who sends. Found by its comment, so a copy made
+# for an earlier network port goes too.
+- name: Read the rules ufw holds now
+  ansible.builtin.command: ufw show added
+  register: router_ufw_added
+  changed_when: false
+  check_mode: false
+
+- name: Retire the old exception for Tailscale's port
+  vars:
+    router_old_exception: >-
+      {{ router_ufw_added.stdout_lines
+         | select('match', "ufw route allow .* comment 'tailscale direct paths 2026-11-21'$") | list }}
+  block:
+    - name: The rules to retire that are still present
+      ansible.builtin.debug:
+        msg: "{{ router_old_exception }}"
+      when: router_old_exception | length > 0
+
+    - name: Retire them
+      ansible.builtin.command: "ufw route delete {{ item | regex_replace('^ufw route ', '') }}"
+      loop: "{{ router_old_exception }}"
+      changed_when: true
 
 - name: Lab -> internet (only from the addresses this host forwards)
   community.general.ufw:

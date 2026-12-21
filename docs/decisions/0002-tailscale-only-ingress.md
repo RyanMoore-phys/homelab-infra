@@ -30,7 +30,9 @@ one more thing to watch.
   close it (roadmap).
 * The gateway's lab → home block keeps one narrow exception, UDP from
   Tailscale's port 41641, so nodes keep direct WireGuard paths to tailnet
-  devices on the home network instead of falling back to relays.
+  devices on the home network instead of falling back to relays. **Retired
+  2026-12-21:** a source port does not prove who sends, and since 2026-12-13 the
+  lab and the house share one wire, so nodes reach those devices directly.
 * Tailscale's `ts-forward` accepts lab → tailnet traffic (known gap, closed by
   ACLs; roadmap).
 
