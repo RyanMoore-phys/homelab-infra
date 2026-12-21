@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails if a tracked file contains data that identifies the real lab:
+# Fails if a scanned file contains data that identifies the real lab:
 # private IPv4 addresses, Tailscale (CGNAT) addresses, tailnet DNS names,
 # email addresses, MAC addresses, SSH public/private keys.
 # Examples must use the RFC 5737 documentation ranges (192.0.2.0/24,
@@ -9,8 +9,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 list_files() {
-  if git rev-parse --git-dir >/dev/null 2>&1; then git ls-files --cached --others --exclude-standard
-  else find . -type f -not -path './.git/*' | sed 's|^\./||'; fi
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    git ls-files -z --cached --others --exclude-standard
+  else
+    find . -type f -not -path './.git/*' -print0
+  fi
 }
 
 o='(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
@@ -24,19 +27,36 @@ patterns=(
   "private-key|-----BEGIN [A-Z ]*PRIVATE KEY-----"
 )
 
-fail=0; count=0
-while IFS= read -r f; do
-  count=$((count+1))
-  [ -f "$f" ] || continue
-  case "$f" in scripts/check-private-data.sh|LICENSE) continue ;; esac
-  for p in "${patterns[@]}"; do
-    name=${p%%|*}; rx=${p#*|}
-    if hits=$(grep -nE "$rx" "$f" 2>/dev/null); then
-      # report line numbers only, never the matching text
-      echo "PRIVATE DATA ($name) in $f at line(s): $(echo "$hits" | cut -d: -f1 | tr '\n' ' ')"
-      fail=1
+scan_files() {
+  local f p name rx hits fail=0
+  while IFS= read -r -d '' f; do
+    # Use a path even when the filename is "-" or begins with an option.
+    f=./${f#./}
+    case "$f" in ./scripts/check-private-data.sh|./LICENSE) continue ;; esac
+    if [[ ! -f "$f" ]]; then
+      # Git can also list non-regular entries, such as submodule directories.
+      if [[ ! -e "$f" && ! -L "$f" ]]; then
+        printf 'check-private-data: cannot inspect %q\n' "$f" >&2
+        fail=1
+      fi
+      continue
     fi
+    for p in "${patterns[@]}"; do
+      name=${p%%|*}; rx=${p#*|}
+      if hits=$(grep -nE -e "$rx" "$f" 2>/dev/null); then
+        # Report line numbers only, never the matching text.
+        printf 'PRIVATE DATA (%s) in %q at line(s): %s\n' "$name" "$f" "$(printf '%s\n' "$hits" | cut -d: -f1 | tr '\n' ' ')"
+        fail=1
+      elif [[ $? -ne 1 ]]; then
+        printf 'check-private-data: cannot inspect %q\n' "$f" >&2
+        fail=1
+        break
+      fi
+    done
   done
-done < <(list_files)
-[ $fail -eq 0 ] && echo "check-private-data: clean ($count files)"
-exit $fail
+  return "$fail"
+}
+
+# With pipefail, a failed enumeration cannot report a clean scan.
+list_files | scan_files
+echo "check-private-data: clean"
