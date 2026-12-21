@@ -1,3 +1,4 @@
+{# The role validates each k.key as one bare record before rendering. #}
 {% for k in authorized_keys if k.user == item %}
 {% set opts = [] %}
 {% if k.from | default([]) | length > 0 %}{% set opts = opts + ['from="' ~ (k.from | join(',')) ~ '"'] %}{% endif %}

@@ -86,9 +86,25 @@ if [ -f "$HOME/.ssh/homelab-ai.pub" ]; then
   say ""
   say "To let this machine in, add this to the gateway's authorized_keys in the private"
   say "inventory (homelab-infra), then: make check LIMIT=<gateway> && make apply LIMIT=<gateway>"
-  say "  - user: ${HOST%@*}"
-  say "    key: \"$(cat "$HOME/.ssh/homelab-ai.pub")\""
-  say "    command: /usr/local/bin/homelab-ai-bridge"
+  python3 -I - "${HOST%@*}" "$HOME/.ssh/homelab-ai.pub" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+user, path = sys.argv[1:]
+# Accept the key made by --key. A device's comment is not enrollment data.
+lines = Path(path).read_text(encoding="utf-8").splitlines()
+if len(lines) != 1:
+    sys.exit("install.sh: expected one Ed25519 public key in homelab-ai.pub")
+match = re.fullmatch(r"ssh-ed25519[ \t]+([A-Za-z0-9+/]+={0,2})(?:[ \t].*)?", lines[0])
+if match is None:
+    sys.exit("install.sh: expected one Ed25519 public key in homelab-ai.pub")
+
+print(f"  - user: {json.dumps(user)}")
+print(f"    key: {json.dumps('ssh-ed25519 ' + match[1])}")
+print("    command: /usr/local/bin/homelab-ai-bridge")
+PY
 fi
 
 say ""

@@ -22,11 +22,20 @@ Three steps, one of them on the laptop:
    puts `~/.local/bin` on PATH (a copy of the shell's start file is kept as
    `*.bak-homelab-ai`), writes `~/.config/homelab-ai/env`, makes `~/.ssh/homelab-ai`
    (a key for the AI alone) and prints the entry for step 3.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c80d469b78a0da2057e7636505a6de811dfdf589aa1373c225c78fbca242a7eb -->
+
 3. **On the admin machine** (this repository), add the printed entry to the gateway's
    `authorized_keys` in `inventory/hosts.yml`, then `make check LIMIT=<gateway>` and
    `make apply LIMIT=<gateway>`. The entry's `command:` locks the key to the AI
    (`command="/usr/local/bin/homelab-ai-bridge",restrict`): no shell, no forwarding,
    nothing but the AI. Optionally add `from: [<the laptop's tailnet address>]`.
+   Check the account, key and command before applying. The installer omits the
+   device's key comment, and the role requires one bare public key per entry.
+   Keep restrictions in the inventory's `command:` and `from:` fields.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Then `ai list` on the laptop. A machine whose own SSH key already reaches the gateway
 (the owner's) can leave out `--key`. **Upgrade:** run `sh install.sh` again with the

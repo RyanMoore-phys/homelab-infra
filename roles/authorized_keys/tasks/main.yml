@@ -1,3 +1,15 @@
+- name: Require one bare public key per authorization entry
+  ansible.builtin.assert:
+    that:
+      - item.key is defined and item.key is string
+      # Use the same line boundaries as ansible.posix.authorized_key.
+      - item.key.splitlines() == [item.key]
+      - item.key is match('^(?:ssh|ecdsa|sk|webauthn|rsa)-[a-z0-9@.-]+[ \t]+[A-Za-z0-9+/]+={0,2}(?:[ \t]|$)')
+    fail_msg: Each authorized_keys entry must contain one public key on one line, without SSH options.
+    quiet: true
+  loop: "{{ authorized_keys }}"
+  no_log: true
+
 - name: The admin account keeps the owner's key (guard against locking the owner out)
   ansible.builtin.assert:
     that:
