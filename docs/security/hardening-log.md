@@ -175,7 +175,21 @@ fixed the same day:
 | Motion controls need a controller with motion sensors; without `/dev/uhid` Sunshine could make only an Xbox pad, which has none | Wii games that need motion (bowling, dancing) cannot be played | owner's yes: the games container may open `/dev/uhid` (udev rule to its device group, the compose file's device list); the input devices made through it go to the container too, matched by path (a Bluetooth LE keyboard would match; the gateway has no Bluetooth); the host's HID drivers now parse virtual devices the container describes, a wider kernel surface than `/dev/uinput`, accepted ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
 | A hung game or a dialog no controller can answer left the stream stuck (choosing the Wii Menu: Dolphin's "Wii Menu missing" warning behind a hung game, a black screen) | only quitting Moonlight got out | `homelab-back-to-menu`: hold - and + for 2 s closes any game (never with LB or RB, Moonlight's leave combination); Dolphin closes on such a warning (`AbortOnPanicAlert`) |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3622294fa06406dc7af78840d6c55e2d7e23fca8b5266e2efb62f0a65ee1ee56 -->
+
+## NFS export client validation
+
+An empty client identity or a share with no clients can make an export
+available to any client that reaches NFS. The NFS server role checks every
+share and client before installing the server or writing export files. List
+each client by hostname or IP address; ranges, wildcards and netgroups are
+rejected.
+
 ## Traps worth knowing
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
 2. **Tailscale accepts on `tailscale0` before ufw**, for input and forwarding.
