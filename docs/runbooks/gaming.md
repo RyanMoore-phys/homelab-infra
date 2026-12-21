@@ -304,6 +304,17 @@ status`. Logs on the gateway: `/var/log/homelab-gaming.log` (the switch),
 `/var/log/homelab-gaming-Xorg.log` (the display). ES-DE's log is on the share,
 `/srv/games/home/ES-DE/logs/es_log.txt`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b69f255074f9e319c32be7d3d5b69655a8bf890b3198d337c31438c4cc36e4a0 -->
+
+The Start and Stop service allows eight simultaneous handlers and gives each
+request five seconds to finish its headers. It uses the URL to choose the
+action and does not read the POST body. These limits keep stalled requests
+from tying up the service while the switch carries out an authorized action.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 Sunshine's folder (pairings, its keys, its logs) is a 64 MB file system of its
 own, `/var/lib/homelab-gaming/sunshine.img`, mounted at
 `/var/lib/homelab-gaming/sunshine` (2026-12-02): the container cannot fill the

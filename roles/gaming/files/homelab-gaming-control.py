@@ -16,6 +16,7 @@ Usage: homelab-gaming-control.py --env /etc/homelab-gaming/control.env
 """
 import argparse
 import hmac
+import io
 import json
 import os
 import sys
@@ -26,7 +27,50 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ACTIONS = {"start": "on", "stop": "off"}
 MIN_INTERVAL_S = 10
 WAIT_S = 120
+HEADER_DEADLINE_S = 5
+MAX_HANDLERS = 8
 REFUSAL = 'homelab_gaming_refusal_info{reason="'
+
+
+class HeaderReader(io.RawIOBase):
+    """Bound total header read time, even when data keeps arriving."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.deadline = time.monotonic() + HEADER_DEADLINE_S
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request header deadline expired")
+        self.connection.settimeout(remaining)
+        return self.connection.recv_into(buffer)
+
+
+class ControlServer(ThreadingHTTPServer):
+    def __init__(self, address, handler):
+        self.slots = threading.BoundedSemaphore(MAX_HANDLERS)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        # Admit before ThreadingHTTPServer starts a thread.
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
 
 
 def load_env(path):
@@ -104,6 +148,18 @@ class Control:
 def make_handler(control):
     class Handler(BaseHTTPRequestHandler):
         server_version = "homelab-gaming-control"
+        timeout = HEADER_DEADLINE_S
+
+        def setup(self):
+            super().setup()
+            self.rfile.close()
+            self.rfile = io.BufferedReader(HeaderReader(self.connection))
+
+        def parse_request(self):
+            parsed = super().parse_request()
+            # Give response writes their own timeout, including after Control.act.
+            self.connection.settimeout(self.timeout)
+            return parsed
 
         def _send(self, code, body):
             data = json.dumps(body).encode()
@@ -144,9 +200,7 @@ def make_handler(control):
             return self._send(404, {"ok": False, "error": "not found"})
 
         def do_POST(self):  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            if length:
-                self.rfile.read(min(length, 4096))
+            # The URL selects the action; this HTTP/1.0 handler closes without reading a body.
             parts = self.path.strip("/").split("/")
             action = parts[1] if len(parts) == 2 and parts[0] == "gaming" else None
             origin = self.headers.get("Origin")
@@ -184,7 +238,7 @@ def main(argv=None):
     with open(env["TOKEN_FILE"], encoding="utf-8") as f:
         token = f.read().strip()
     control = Control(token, env["ORIGINS"].split(","), env["REQUEST_FILE"], env["METRICS_FILE"], env["LOG_FILE"])
-    server = ThreadingHTTPServer(("127.0.0.1", int(env["PORT"])), make_handler(control))
+    server = ControlServer(("127.0.0.1", int(env["PORT"])), make_handler(control))
     control.log(event="listening", port=int(env["PORT"]))
     server.serve_forever()
     return 0
