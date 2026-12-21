@@ -11,6 +11,7 @@ network:
       key: {{ lab_mesh_key_file }}
       addresses: [{{ mesh_ip }}/{{ lab_mesh_cidr.split('/')[1] }}]
 {% if via %}
+      mark: {{ lab_mesh_fwmark }}
       # The way out and the name server: {{ via }}, through this network only.
       routes:
         - to: default

@@ -76,7 +76,6 @@ Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gatew
 | The gateway's way out moved to its one wired port (2026-12-13) | network file: on the gateway, `sudo cp -a /root/netplan.bak-20261213/. /etc/netplan/ && sudo netplan apply` (the Wi-Fi profiles are in its `removed-wifi-profiles/`; `nmcli radio wifi on`); router: restore `inventory/hosts.yml.bak-20261213-wired` (and `hosts.ci.yml.…`), empty `router_forward_from`, then apply the gateway (the role only adds: `ufw route delete` the three per-node rules on `enp5s0`) |
 | The lab's own WireGuard network (2026-12-14, ADR-0013 step 1) | on each machine: `sudo rm /etc/netplan/60-lab-mesh.yaml && sudo netplan apply`, then `sudo ip link delete wg-lab` if it is still there, and `sudo ufw delete` the three `lab network from …` rules (`sudo ufw status numbered`); the key `/etc/wireguard/lab.key` can stay. In the repo: take the `Lab network (WireGuard)` play out of `site.yml`; the inventory without the public keys is `hosts.yml.bak-20261214-pubkeys` (and `hosts.ci.yml.…`, copied to the runner) |
 | Lab trust over the lab network, and the tailnet's way into it (2026-12-14, ADR-0013 step 2a) | on each machine `sudo ufw status numbered`, then `sudo ufw delete` the rule commented `lab trust over the lab network`; on the gateway also the routed rule `tailscale0` → `wg-lab`. Offered routes: set `router_tailscale_routes` back to the old range alone and apply the gateway (or `sudo tailscale set --advertise-routes=<old range>`); remove the new route in Tailscale's admin console |
-| The lab moved onto its own network (ADR-0013 step 2b, [runbook](lab-network-cutover.md)) | part B: drain Slurm, stop RomM, unmount the shared storage, restore the inventory copies `hosts.yml.bak-<date>-pre2b` (and the CI one), `make apply`, restart slurmctld, put back the `*.bak-<date>-2b` copies of the hand-made files on node1 and the gateway. Part C, per node: `sudo rm -f /etc/netplan/*.yaml && sudo cp -a /root/netplan.bak-2c/. /etc/netplan/ && sudo netplan apply` (the 10-minute timer does this by itself if the change is not confirmed) |
 | kubelet stopped on skybot, node1 and node2 (2026-12-14) | take `kubelet` off `auto_updates_retired_services`, apply, then on each `sudo systemctl enable --now kubelet` (it fails every 10 s again until a cluster exists) |
 | The gateway's old hand-made `wg0` tunnel retired (2026-12-14) | `sudo cp -a /root/wireguard.bak-20261214/wg0.conf /etc/wireguard/ && sudo systemctl enable wg-quick@wg0`. It never worked (a broken line in its file) and uses the lab network's port: fix both before starting it |
 | node2's brain mirror retired (2026-12-03) | trust a new node2 key for the admin account on the gateway (from node2), point `MAIN_SSH_KEYFILE` in `~/skybot-brain-mirror/brain_mirror.env` at it, then `sudo systemctl enable --now skybot-brain-mirror.timer` |
@@ -90,3 +89,20 @@ Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gatew
 | The games share exported `async` to the gateway (2026-12-02) | `sync` again on the gateway's line of the `games` export in the inventory, then deploy the NFS server (it runs `exportfs -ra`; mounts carry on) |
 | Dolphin's Esc stopping at once, and its Background Input (2026-12-02) | Dolphin's Config window (Interface: Confirm on Stop) and its Controllers window (Background Input), or restore `~/.config/dolphin-emu/Dolphin.ini.bak-20261202-stop` in the games share's home |
 | Dolphin's shader settings (2026-12-02) | Dolphin's Graphics window, or restore `~/.config/dolphin-emu/GFX.ini.bak-20261202` in the games share's home |
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4053c193aa1867f4896ea50732db421e651c5d3f2fd85ee4a58fe88082d16f25 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2aa833e4f08ebdd374fab65f50a7aec022adf6b1ed525cbf5481d8a815c4ddba -->
+
+### Lab network cutover (ADR-0013 step 2b)
+
+- **Part B:** Drain Slurm, stop RomM, unmount the shared storage, restore the pre-2b inventory copies (including the CI copy), run `make apply`, restart slurmctld, and restore the `*.bak-<date>-2b` copies of the hand-made files on node1 and the gateway.
+- **Part C:** Use the rollback command in the [cutover runbook](lab-network-cutover.md#part-c) to remove the wired egress filter and restore netplan. The timer runs that command after ten minutes if the rollout is not confirmed. Clear `lab_mesh_gateway` for the node before the next apply so it does not cut over again.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->

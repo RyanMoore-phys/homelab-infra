@@ -1,11 +1,13 @@
 # Managed by Ansible (lab_mesh role; replaces the installer's file, ADR-0013 step 2b).
 # The wired port keeps only its address, for the lab network's own packets. The
 # way out and the name server are {{ lab_mesh_gateway }}, through the lab network
-# (60-lab-mesh.yaml), so nothing here trusts the house network or its router.
+# (60-lab-mesh.yaml). The wired egress filter limits use of the connected route
+# below to lab WireGuard peers.
 network:
   version: 2
   ethernets:
     {{ wire_if }}:
       dhcp4: false
       accept-ra: false
+      link-local: []
       addresses: [{{ wire_ip }}/{{ wire_cidr.split('/')[1] }}]

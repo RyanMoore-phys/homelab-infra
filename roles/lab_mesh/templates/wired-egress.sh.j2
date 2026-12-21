@@ -1,0 +1,39 @@
+#!/bin/bash
+# Managed by Ansible (lab_mesh role).
+set -euo pipefail
+
+# POSTROUTING sees both host and forwarded traffic after routing has picked an
+# interface, even if Docker or Tailscale has accepted it in the filter table.
+for tool in iptables ip6tables; do
+    chain=lab-wired-egress
+    hook=(-o "{{ wire_if }}" -j "$chain")
+    if [[ ${1:-} == remove ]]; then
+        if "$tool" -w -t mangle -C POSTROUTING "${hook[@]}" 2>/dev/null; then
+            "$tool" -w -t mangle -D POSTROUTING "${hook[@]}"
+        fi
+        if "$tool" -w -t mangle -S "$chain" >/dev/null 2>&1; then
+            "$tool" -w -t mangle -F "$chain"
+            "$tool" -w -t mangle -X "$chain"
+        fi
+        continue
+    fi
+
+    # Replace only our chain in one transaction. Never flush another firewall.
+    jump=
+    if ! "$tool" -w -t mangle -C POSTROUTING "${hook[@]}" 2>/dev/null; then
+        jump="-I POSTROUTING 1 -o {{ wire_if }} -j $chain"
+    fi
+    {
+        printf '*mangle\n:%s - [0:0]\n-F %s\n' "$chain" "$chain"
+        if [[ $tool == iptables ]]; then
+            for peer in {% for peer in lab_mesh_members | sort if peer != inventory_hostname %}"{{ hostvars[peer].wire_ip }}" {% endfor %}; do
+                printf -- '-A %s -d %s -p udp --sport {{ lab_mesh_port }} --dport {{ lab_mesh_port }} -m mark --mark {{ lab_mesh_fwmark }} -j RETURN\n' "$chain" "$peer"
+            done
+        fi
+        printf -- '-A %s -j DROP\n' "$chain"
+        if [[ -n $jump ]]; then
+            printf '%s\n' "$jump"
+        fi
+        printf 'COMMIT\n'
+    } | "${tool}-restore" --wait --noflush
+done

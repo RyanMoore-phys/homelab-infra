@@ -11,6 +11,8 @@
 #   lab_mesh_cidr: 203.0.113.0/24      # the lab network's range
 lab_mesh_if: wg-lab
 lab_mesh_port: 51820
+# Set by WireGuard on its outer packets; reserved for the wired egress filter.
+lab_mesh_fwmark: 51820
 # Made on each machine by this role and never copied anywhere: root may write
 # it, systemd-networkd (group systemd-network) may read it.
 lab_mesh_key_file: /etc/wireguard/lab.key

@@ -69,24 +69,35 @@ NFS mounts are listed (`nfs_mounts`) so Ansible keeps them.
 
 ## Part C
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ac921803e606d1344566f417cf7d0dbd187dc05c42f76e67890b60cc58dce9c1 -->
+
 One step at a time, each with its own dry run:
 1. **The gateway first:** dnsmasq answers on both ports, the gateway forwards
    and masquerades the nodes' lab-network addresses beside their wired ones.
 2. **Each node, one at a time,** with `lab_mesh_gateway: main` for it: its peer
-   for the gateway carries the default route, the gateway is its name server,
-   and its wired port keeps only its address (`00-wired.yaml.j2`; the
-   installer's file is kept beside it as a dated copy). Before applying, on the
-   node:
+   for the gateway carries the default route and DNS. The wired port keeps
+   its address and connected route so WireGuard can reach its peers. The node
+   drops IP traffic leaving that port unless WireGuard marked it and it is
+   addressed to a configured peer's tunnel port. The filter covers host and
+   forwarded traffic and loads at boot with UFW. ARP still resolves peers.
+   The installer's netplan file is kept beside it as a dated copy. Before
+   applying, on the node:
    ```bash
    sudo cp -a /etc/netplan /root/netplan.bak-2c
    sudo systemd-run --on-active=10min --unit=lab-net-rollback \
-     sh -c 'rm -f /etc/netplan/*.yaml && cp -a /root/netplan.bak-2c/. /etc/netplan/ && netplan apply'
+     sh -ec 'rm -f /etc/systemd/system/ufw.service.d/lab-wired-egress.conf; systemctl daemon-reload
+       if test -x /etc/ufw/lab-wired-egress; then /etc/ufw/lab-wired-egress remove; fi
+       rm -f /etc/netplan/*.yaml; cp -a /root/netplan.bak-2c/. /etc/netplan/; netplan apply'
    ```
-   then `make apply LIMIT=<node>`, then from the laptop: SSH by its lab-network
-   address and by its tailnet name, `resolvectl query github.com` and an HTTPS
-   fetch on the node, its Tailscale online. Only then
-   `sudo systemctl stop lab-net-rollback.timer`. If the laptop loses the node,
-   wait: the timer puts the old files back after ten minutes.
+   Then `make apply LIMIT=<node>`. Check SSH by the node's lab-network address
+   and tailnet name, `resolvectl query github.com`, an HTTPS fetch on the node,
+   and current lab WireGuard handshakes. Also check that a known reachable
+   home LAN service cannot be reached directly over the wired interface and
+   that the drop counter increases (`sudo iptables -t mangle -nvL lab-wired-egress`).
+   Only then run `sudo systemctl stop lab-net-rollback.timer`. If the laptop
+   loses the node, wait for the timer to remove the filter and restore netplan.
 3. **The gateway again:** dnsmasq on `wg-lab` only; it forwards only the
    lab-network addresses; it offers only the lab network's range on the tailnet
    (then remove the old route in Tailscale's admin console).
@@ -95,6 +106,8 @@ One step at a time, each with its own dry run:
    text, on every machine); `firewall_docker_block_if` on the Docker host.
    Check from a house device (or the laptop with Tailscale off): nothing on any
    lab machine answers but WireGuard and Tailscale.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Undo
 

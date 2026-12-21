@@ -55,6 +55,10 @@
       {{ (lab_mesh_members | map('extract', hostvars) | map(attribute='mesh_pubkey', default='')
       | select | list | length) == (lab_mesh_members | length) }}
 
+- name: Identify the members cutting over to a mesh gateway
+  ansible.builtin.set_fact:
+    lab_mesh_cutover: "{{ lab_mesh_ready | bool and lab_mesh_gateway != '' and lab_mesh_gateway != inventory_hostname }}"
+
 - name: Accept WireGuard on the wired port from the other lab machines only
   community.general.ufw:
     rule: allow
@@ -128,8 +132,37 @@
     group: root
     mode: "0600"
     backup: true
-  when:
-    - lab_mesh_ready | bool
-    - lab_mesh_gateway | length > 0
-    - lab_mesh_gateway != inventory_hostname
+  when: lab_mesh_cutover | bool
   notify: Apply netplan
+
+- name: Install the node's wired egress filter
+  when: lab_mesh_cutover | bool
+  block:
+    - name: Write the wired egress loader
+      ansible.builtin.template:
+        src: wired-egress.sh.j2
+        dest: /etc/ufw/lab-wired-egress
+        owner: root
+        group: root
+        mode: "0750"
+        validate: bash -n %s
+      notify: Load lab wired egress
+
+    - name: Make the UFW service drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/ufw.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Restore the wired egress filter at boot with UFW
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ufw.service.d/lab-wired-egress.conf
+        content: |
+          [Service]
+          ExecStartPost=/etc/ufw/lab-wired-egress
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Load lab wired egress
