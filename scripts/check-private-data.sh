@@ -16,7 +16,7 @@ list_files() {
 o='(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
 patterns=(
   "rfc1918|(^|[^0-9.])(10\.${o}\.${o}\.${o}|172\.(1[6-9]|2[0-9]|3[01])\.${o}\.${o}|192\.168\.${o}\.${o})([^0-9]|$)"
-  "tailscale-ip|(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.${o}\.${o}([^0-9/]|$)"
+  "tailscale-ip|(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.${o}\.${o}([^0-9]|$)"
   "tailnet-name|[a-z0-9-]+\.ts\.net"
   "email|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|io|dev|edu|me|co)([^A-Za-z]|$)"
   "mac-address|([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}"
@@ -32,6 +32,13 @@ while IFS= read -r f; do
   for p in "${patterns[@]}"; do
     name=${p%%|*}; rx=${p#*|}
     if hits=$(grep -nE "$rx" "$f" 2>/dev/null); then
+      if [[ $name == tailscale-ip && $hits == *100.64.0.0/10* ]]; then
+        # Mask only the exact block token; keep scanning the rest of the line.
+        hits=$(sed -E -e ':again' \
+          -e 's@(^|[^0-9.])100\.64\.0\.0/10([^[:alnum:]_./]|\.([^[:alnum:]_./]|$)|$)@\1 \2@' \
+          -e 't again' <<< "$hits")
+        hits=$(grep -E "$rx" <<< "$hits") || continue
+      fi
       # report line numbers only, never the matching text
       echo "PRIVATE DATA ($name) in $f at line(s): $(echo "$hits" | cut -d: -f1 | tr '\n' ' ')"
       fail=1
