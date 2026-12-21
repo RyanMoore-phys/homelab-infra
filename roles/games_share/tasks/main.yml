@@ -16,15 +16,32 @@
     shell: /usr/sbin/nologin
     create_home: false
 
-# Group-writable, and new files keep the group (setgid).
-- name: Make the games share's folders
+# Group-writable, and new files keep the group (setgid). Root makes only the share
+# itself, whose parent no client can write to.
+- name: Make the games share
   ansible.builtin.file:
-    path: "{{ games_share_path }}/{{ item }}"
+    path: "{{ games_share_path }}"
     state: directory
     owner: "{{ games_share_uid }}"
     group: "{{ games_share_gid }}"
     mode: "2775"
+    follow: false
+  register: games_share_top
+
+# Clients can write to the share, so one of them could leave a link here that
+# points at a system folder. The share's own user makes the folders inside it: it
+# can change nothing it does not already own, wherever a link leads.
+- name: Make the games share's folders
+  ansible.builtin.file:
+    path: "{{ games_share_path }}/{{ item }}"
+    state: directory
+    mode: "2775"
+    follow: false
+  become: true
+  become_user: "{{ games_share_owner }}"
   loop: >-
-    {{ ['', 'library', 'library/roms', 'library/bios', 'saves', 'states', 'config', 'romm', 'romm/assets']
+    {{ ['library', 'library/roms', 'library/bios', 'saves', 'states', 'config', 'romm', 'romm/assets']
        + (games_share_systems | map('regex_replace', '^', 'library/roms/') | list)
        + (games_share_bios_systems | map('regex_replace', '^', 'library/bios/') | list) }}
+  # On a first dry run neither the user nor the share exists yet.
+  when: not (ansible_check_mode and games_share_top is changed)
