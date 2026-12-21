@@ -2,6 +2,15 @@
 
 Every manual change of 2026-11-21 left a backup next to it.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:78a229393edd93a6a5ef72cceb9dfb977c0d824fa7947a09ac057b0a0a547b19 -->
+
+Keep the old routed UDP exception retired. After applying on the router, run
+`sudo ufw show added` and confirm no rule carries the comment
+`tailscale direct paths 2026-11-21`. If node access through Tailscale is
+affected, check relay connectivity.
+
 | Change | Undo |
 |---|---|
 | SSH hardening | `sudo rm /etc/ssh/sshd_config.d/00-hardening.conf && sudo systemctl reload ssh` |
@@ -17,6 +26,8 @@ Every manual change of 2026-11-21 left a backup next to it.
 | Owner SSH config | restore `~/.ssh/config.bak-20261121b` |
 | Gateway in Slurm and the NFS export | the Undo section of [add-gateway-to-slurm.md](add-gateway-to-slurm.md) |
 | Any file the `slurm` role wrote | Ansible keeps a timestamped copy next to it (`slurm.conf.<date>~`) |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Changes of 2026-12-14 ([ADR-0014](../decisions/0014-ai-mode-on-the-gpu-gateway.md)):
 

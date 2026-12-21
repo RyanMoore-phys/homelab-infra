@@ -28,9 +28,15 @@ one more thing to watch.
 * Node firewalls do not filter tailnet traffic (`ts-input` runs first).
   Accepted while the tailnet holds only the owner's devices; Tailscale ACLs
   close it (roadmap).
-* The gateway's lab → home block keeps one narrow exception, UDP from
-  Tailscale's port 41641, so nodes keep direct WireGuard paths to tailnet
-  devices on the home network instead of falling back to relays.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0de3b87b6495c5f7434d4589cd1463a82d839d070f9816dbb7e7ef19a9772496 -->
+
+* The gateway blocks new connections from the lab to the home network
+  ([ADR-0013](0013-the-lab-talks-only-over-its-own-wireguard-network.md)).
+  Nodes can use a Tailscale relay if a direct path is unavailable.
+
+<!-- /coderabbit-ai-generated:v1 -->
 * Tailscale's `ts-forward` accepts lab → tailnet traffic (known gap, closed by
   ACLs; roadmap).
 
