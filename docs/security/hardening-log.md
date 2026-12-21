@@ -175,6 +175,29 @@ fixed the same day:
 | Motion controls need a controller with motion sensors; without `/dev/uhid` Sunshine could make only an Xbox pad, which has none | Wii games that need motion (bowling, dancing) cannot be played | owner's yes: the games container may open `/dev/uhid` (udev rule to its device group, the compose file's device list); the input devices made through it go to the container too, matched by path (a Bluetooth LE keyboard would match; the gateway has no Bluetooth); the host's HID drivers now parse virtual devices the container describes, a wider kernel surface than `/dev/uinput`, accepted ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
 | A hung game or a dialog no controller can answer left the stream stuck (choosing the Wii Menu: Dolphin's "Wii Menu missing" warning behind a hung game, a black screen) | only quitting Moonlight got out | `homelab-back-to-menu`: hold - and + for 2 s closes any game (never with LB or RB, Moonlight's leave combination); Dolphin closes on such a warning (`AbortOnPanicAlert`) |
 
+## 2026-12-21: an outside review
+
+CodeRabbit (an automated reviewer) opened 24 pull requests. Each claim was checked
+against the code and in simulation: nearly all were real, 14 of the fixes were
+taken, most in a smaller form, and the rest closed or left for later.
+
+| Finding | Risk | Fix |
+|---|---|---|
+| Gaming mode named a job by its plain number, which for an array task can be the whole array's | pausing one task paused the array on every machine; "off" could then mark it resumed and leave it frozen | jobs are named as Slurm shows them (`675_3`), the job's state decides, and a job stays on the list until Slurm says it runs |
+| The games container and the Start/Stop buttons shared one request watcher, and "on" from the container was obeyed | code in the container could restart gaming mode, make systemd give up on the buttons' watcher, or hang the switch with a pipe | the container has a watcher of its own, only "off" counts, and a request is moved out of its writer's reach before it is read |
+| An approval in `ai` printed the model's text as it came | an escape sequence could redraw the question as a harmless command; the approval is the only limit on what runs | control characters are printed as visible marks, in approvals and in everything the model or a command outputs |
+| `ai` said whether a guess matched before refusing to edit a secret file, followed links in a search, looked an address up before asking, and matched secret folders by exact case | a misled model could read a secret without one question, or send it out in a DNS lookup | refused before anything is said; links skipped; the lookup waits for the yes; any case matches |
+| The private-data guard stopped at a file name that starts with a dash, skipped names with accents or quotes, and passed a tailnet address followed by a slash | private data could be committed under a "clean" | zero-separated names, unreadable files fail, only the CGNAT block itself is allowed |
+| Root made the games share's folders, and followed links in a share its clients can write | a planted link would have handed a system folder on the NFS server to the games user at the next deploy | the share's own user makes them |
+| Exports and key entries were checked late or not at all | a slip in the inventory could export a share to everyone, or install a key without its `from=` | both refused before anything is written |
+| Any program on a node could reach the home network from UDP port 41641 | the lab-to-home block had a hole that proved nothing about the sender (item 7 of 2026-11-21) | the exception is retired |
+| AI mode did not ask about the campaign again after waiting | a campaign stage and the model on the GPU together | asked again before jobs are paused and before the model starts |
+
+Open: any program on the gateway, the games container included, can reach the
+buttons' service on localhost and tie it up with idle connections (only the
+buttons; SSH and the idle stop still work). After the wired ports close
+(ADR-0013), a node can still send straight to a house device.
+
 ## Traps worth knowing
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
@@ -253,3 +276,7 @@ fixed the same day:
     and the token it registers with had stopped working (when is not known)
     without anyone noticing. Before recreating a runner, check where its registration
     lives and that its token still works.
+26. **A systemd path unit that fires too often stops for good.** Its service's
+    start limit (5 starts in 10 seconds) fails the path unit too, and nothing
+    starts it again. Two writers must not share one: whoever can flood it takes
+    the other's away. Shown with systemd in a test container (2026-12-21).
