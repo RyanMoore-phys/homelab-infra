@@ -59,9 +59,18 @@ the AI alone (`command="homelab-ai-bridge",restrict`).
   redirects included); change a secret-looking file; act when nobody is at the
   keyboard (one-shot `ai -p` declines every action).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e86f6e8bd311da13d7d4125d12e7c430a487d07349014c3cd48110c850220ef8 -->
+
+Both file change tools refuse protected paths before reading them, so edit
+results reveal no information about their contents.
+
 Everything the model reads is passed to it marked as data, not instructions, and
 its instructions say to report instructions it finds instead of following them.
 That lowers the chance of being misled; the approvals are what limit the harm.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **The switch**, as gaming mode (ADR-0012):
 * it refuses while gaming mode, a research campaign stage or a campaign job

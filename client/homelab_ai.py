@@ -704,10 +704,14 @@ class Agent:
         print(style(shown.rstrip() or "(no output)", DIM))
         return untrusted("command output", f"`{command}` (exit code {proc.returncode})", cut(output))
 
-    def change_file(self, name, full, new_text, reason):
+    def check_change_path(self, full):
         rel = self.ws.rel(full)
         if self.ws.is_secret(full):
             raise Fail(f"{rel} looks like it holds keys or private values; the AI may not change it")
+        return rel
+
+    def change_file(self, name, full, new_text, reason):
+        rel = self.check_change_path(full)
         old_text = ""
         if os.path.exists(full):
             with open(full, encoding="utf-8") as f:
@@ -727,12 +731,13 @@ class Agent:
 
     def t_edit_file(self, path, old_text, new_text, reason=""):
         full = self.ws.resolve(path)
+        rel = self.check_change_path(full)
         if not os.path.isfile(full):
-            raise Fail(f"{self.ws.rel(full)} is not a file")
+            raise Fail(f"{rel} is not a file")
         with open(full, encoding="utf-8") as f:
             text = f.read()
         if text.count(old_text) != 1:
-            raise Fail(f"the text to replace occurs {text.count(old_text)} times in {self.ws.rel(full)}, not once")
+            raise Fail(f"the text to replace occurs {text.count(old_text)} times in {rel}, not once")
         return self.change_file("edit_file", full, text.replace(old_text, new_text), reason)
 
     def t_fetch_url(self, url, reason=""):
