@@ -75,6 +75,9 @@ qwen4-35b-a3b in /Users/you/homelab-infra. /clear forgets, /exit or Ctrl-D ends.
 
 `--pause`, `--wait` and `--now` answer the question in advance.
 
+If a research campaign stage starts while AI mode waits, AI mode ends before it
+pauses anything or loads a model, and `ai status` says why.
+
 **Ending.** AI mode lasts while an `ai` session uses it. When you leave (`/exit`,
 Ctrl-D, Ctrl-C while it waits, or closing the terminal) and no other session holds
 it, it ends at once: the server stops, paused jobs resume, requeued ones start
