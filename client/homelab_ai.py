@@ -32,10 +32,12 @@ lines: AI_HOST (default main), AI_EFFORT (default low), AI_SSH_KEY (a key for th
 AI alone; install.sh --key makes one).
 Inside a conversation: /clear forgets it, /exit (or Ctrl-D) ends it.
 """
+from contextlib import ExitStack, closing, contextmanager, suppress
 import difflib
 import fnmatch
 import html.parser
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -47,6 +49,7 @@ import socket
 import subprocess
 import signal
 import ssl
+import stat
 import sys
 import threading
 import time
@@ -416,30 +419,157 @@ def cut(text, limit=MAX_OUTPUT):
     return text if len(text) <= limit else text[:limit] + f"\n[... cut: {len(text) - limit} more characters]"
 
 
+def file_identity(info):
+    return info.st_dev, info.st_ino
+
+
+def file_version(info):
+    if info is not None:
+        return (*file_identity(info), info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 class Workspace:
     def __init__(self, root):
+        # In the CLI, "." is the actual starting directory, even if renamed.
         self.root = os.path.realpath(root)
+        self.fd = self.open_dir(root)
 
-    def resolve(self, path):
-        full = os.path.realpath(os.path.join(self.root, path or "."))
-        if os.path.commonpath([full, self.root]) != self.root:
-            raise Fail(f"{path} is outside the working folder")
-        return full
+    def close(self):
+        os.close(self.fd)
 
-    def rel(self, full):
-        return os.path.relpath(full, self.root)
+    @staticmethod
+    def open_dir(name, parent=None):
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
 
-    def is_secret(self, full):
-        parts = self.rel(full).split(os.sep)
+    def parts(self, path):
+        path = path or "."
+        if ".." in path.split(os.sep):
+            raise Fail("parent traversal is not allowed")
+        if os.path.isabs(path):
+            if os.path.commonpath([path, self.root]) != self.root:
+                raise Fail(f"{path} is outside the working folder")
+            path = os.path.relpath(path, self.root)
+        parts = tuple(p for p in path.split(os.sep) if p not in ("", "."))
+        if set(parts) & SKIP_DIRS:
+            raise Fail("tool folders are not allowed")
+        return parts
+
+    @staticmethod
+    def is_secret(parts):
         if parts[-1].endswith(".example.yml") or parts[-1].endswith(".example"):
             return False
         return bool(SECRET_NAME.search(parts[-1])) or any(p in SECRET_DIRS for p in parts[:-1])
 
-    def walk(self, start):
-        for dirpath, dirnames, filenames in os.walk(start):
-            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-            for name in sorted(filenames):
-                yield os.path.join(dirpath, name)
+    @contextmanager
+    def locate(self, parts):
+        """Keep the chain to the deepest existing parent open."""
+        with ExitStack() as stack:
+            parent, chain = self.fd, []
+            for index, part in enumerate(parts[:-1]):
+                try:
+                    parent = self.open_dir(part, parent)
+                except FileNotFoundError:
+                    yield parent, tuple(chain), parts[index:]
+                    return
+                stack.callback(os.close, parent)
+                chain.append(file_identity(os.fstat(parent)))
+            yield parent, tuple(chain), parts[-1:]
+
+    @staticmethod
+    def entry(parent, name):
+        try:
+            return os.stat(name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+
+    @contextmanager
+    def open_file(self, parent, name, *, text=False, writable=False):
+        info = self.entry(parent, name)
+        if info is None or not stat.S_ISREG(info.st_mode):
+            raise Fail(f"{name} is not a regular file (symlinks are refused)")
+        flags = os.O_RDWR if writable else os.O_RDONLY
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        try:
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or file_identity(info) != file_identity(opened):
+                raise Fail(f"{name} changed while opening it")
+            options = {"encoding": "utf-8", "newline": ""} if text else {}
+            with os.fdopen(fd, "r" if text else "rb", closefd=False, **options) as f:
+                yield f, opened
+        finally:
+            os.close(fd)
+
+    def walk(self, parent, parts):
+        with os.scandir(parent) as entries:
+            files, dirs = [], []
+            for entry in entries:
+                if entry.name in SKIP_DIRS:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    dirs.append(entry.name)
+                elif entry.is_file(follow_symlinks=False):
+                    files.append(entry.name)
+        for name in sorted(files):
+            yield parent, parts + (name,)
+        for name in sorted(dirs):
+            try:
+                child = self.open_dir(name, parent)
+            except OSError:
+                continue
+            try:
+                yield from self.walk(child, parts + (name,))
+            finally:
+                os.close(child)
+
+    @contextmanager
+    def files(self, parts, include_file=False):
+        if not parts:
+            with closing(self.walk(self.fd, parts)) as entries:
+                yield entries
+            return
+        with self.locate(parts) as (parent, _, tail):
+            if len(tail) != 1:
+                raise Fail("folder does not exist")
+            info = self.entry(parent, tail[0])
+            if include_file and info is not None and stat.S_ISREG(info.st_mode):
+                yield iter([(parent, parts)])
+            else:
+                folder = self.open_dir(tail[0], parent)
+                try:
+                    with closing(self.walk(folder, parts)) as entries:
+                        yield entries
+                finally:
+                    os.close(folder)
+
+    @contextmanager
+    def stage(self, parent, new_text, old_info):
+        # Another workspace writer must not be able to substitute the staged file.
+        name = ".ai-" + uuid.uuid4().hex
+        os.mkdir(name, 0o700, dir_fd=parent)
+        try:
+            stage = self.open_dir(name, parent)
+            try:
+                info = os.fstat(stage)
+                if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                    raise Fail("could not establish a private staging directory")
+                fd = os.open("file", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=stage)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                        f.write(new_text)
+                        f.flush()
+                        if old_info is not None:
+                            staged_info = os.fstat(f.fileno())
+                            if (staged_info.st_uid, staged_info.st_gid) != (old_info.st_uid, old_info.st_gid):
+                                os.fchown(f.fileno(), old_info.st_uid, old_info.st_gid)
+                            os.fchmod(f.fileno(), old_info.st_mode & 0o777)
+                    yield stage
+                finally:
+                    with suppress(FileNotFoundError):
+                        os.unlink("file", dir_fd=stage)
+            finally:
+                os.close(stage)
+        finally:
+            os.rmdir(name, dir_fd=parent)
 
 
 class Html2Text(html.parser.HTMLParser):
@@ -571,7 +701,10 @@ def public_opener():
 class Agent:
     def __init__(self, gw, model, root, effort, think, interactive, session):
         self.gw, self.model, self.effort, self.think = gw, model, effort, think
-        self.ws = Workspace(root)
+        try:
+            self.ws = Workspace(root)
+        except OSError as err:
+            raise Fail(f"cannot open working folder: {err.strerror}") from None
         self.interactive = interactive
         self.session = session
         self.turn = 0
@@ -618,6 +751,11 @@ class Agent:
             handler = getattr(self, "t_" + name, None)
             if handler is None:
                 return f"there is no tool called {name}"
+            if name in ("list_files", "read_file", "search", "write_file", "edit_file"):
+                try:
+                    return handler(**args)
+                except OSError as err:
+                    raise Fail(f"workspace operation failed: {err.strerror}") from None
             return handler(**args)
         except Fail as err:
             self.approvals.append({"tool": name, "summary": json.dumps(args)[:300], "decision": f"refused: {err}"})
@@ -626,33 +764,37 @@ class Agent:
             return f"bad arguments for {name}: {err}"
 
     def t_list_files(self, path=".", pattern=None):
-        start = self.ws.resolve(path)
-        self.note(f"list {self.ws.rel(start)}")
+        parts = self.ws.parts(path)
+        rel = os.sep.join(parts) or "."
+        self.note(f"list {rel}")
         out = []
-        for full in self.ws.walk(start):
-            if pattern and not fnmatch.fnmatch(os.path.basename(full), pattern):
-                continue
-            out.append(self.ws.rel(full))
-            if len(out) >= 400:
-                out.append("[... more files; narrow the path or pattern]")
-                break
-        self.approvals.append({"tool": "list_files", "summary": self.ws.rel(start), "decision": "auto"})
+        with self.ws.files(parts) as entries:
+            for _, item in entries:
+                if pattern and not fnmatch.fnmatch(item[-1], pattern):
+                    continue
+                out.append(os.sep.join(item))
+                if len(out) >= 400:
+                    out.append("[... more files; narrow the path or pattern]")
+                    break
+        self.approvals.append({"tool": "list_files", "summary": rel, "decision": "auto"})
         return "\n".join(out) or "(no files)"
 
     def t_read_file(self, path, offset=1, limit=2000):
-        full = self.ws.resolve(path)
-        rel = self.ws.rel(full)
-        if not os.path.isfile(full):
-            raise Fail(f"{rel} is not a file")
-        if self.ws.is_secret(full):
-            ok, why = self.approve("read_file", f"{rel}  (it looks like it may hold keys or private values)")
-            if not ok:
-                return why
-        else:
-            self.note(f"read {rel}")
-            self.approvals.append({"tool": "read_file", "summary": rel, "decision": "auto"})
-        with open(full, "rb") as f:
-            data = f.read(MAX_READ_BYTES + 1)
+        parts = self.ws.parts(path)
+        rel = os.sep.join(parts) or "."
+        with self.ws.locate(parts) as (parent, chain, tail):
+            if len(tail) != 1:
+                raise Fail(f"{rel} is not a file")
+            with self.ws.open_file(parent, tail[0]) as (f, info):
+                if self.ws.is_secret(parts):
+                    ok, why = self.approve("read_file", f"{rel}  (it looks like it may hold keys or private values)")
+                    if not ok:
+                        return why
+                    self.check_destination(parts, chain, tail, info)
+                else:
+                    self.note(f"read {rel}")
+                    self.approvals.append({"tool": "read_file", "summary": rel, "decision": "auto"})
+                data = f.read(MAX_READ_BYTES + 1)
         if b"\0" in data[:4096]:
             return f"{rel} is a binary file"
         lines = data[:MAX_READ_BYTES].decode("utf-8", "replace").splitlines()
@@ -663,31 +805,37 @@ class Agent:
         return untrusted("file", rel, cut(body) + more)
 
     def t_search(self, pattern, path="."):
-        start = self.ws.resolve(path)
+        parts = self.ws.parts(path)
+        rel = os.sep.join(parts) or "."
         try:
             rx = re.compile(pattern)
         except re.error as err:
             raise Fail(f"bad regular expression: {err}") from None
-        self.note(f"search {pattern!r} in {self.ws.rel(start)}")
+        self.note(f"search {pattern!r} in {rel}")
         hits = []
-        files = [start] if os.path.isfile(start) else self.ws.walk(start)
-        for full in files:
-            if self.ws.is_secret(full) or os.path.getsize(full) > MAX_READ_BYTES:
-                continue
-            try:
-                with open(full, encoding="utf-8") as f:
-                    for n, line in enumerate(f, 1):
+        with self.ws.files(parts, include_file=True) as entries:
+            for parent, item in entries:
+                if self.ws.is_secret(item):
+                    continue
+                try:
+                    with self.ws.open_file(parent, item[-1]) as (f, info):
+                        if info.st_size > MAX_READ_BYTES:
+                            continue
+                        data = f.read(MAX_READ_BYTES + 1)
+                    if len(data) > MAX_READ_BYTES:
+                        continue
+                    for n, line in enumerate(io.StringIO(data.decode("utf-8"), newline=None), 1):
                         if rx.search(line):
-                            hits.append(f"{self.ws.rel(full)}:{n}: {line.rstrip()[:300]}")
+                            hits.append(f"{os.sep.join(item)}:{n}: {line.rstrip()[:300]}")
                             if len(hits) >= 200:
                                 break
-            except (UnicodeDecodeError, OSError):
-                continue
-            if len(hits) >= 200:
-                break
+                except (Fail, UnicodeDecodeError, OSError):
+                    continue
+                if len(hits) >= 200:
+                    break
         self.approvals.append({"tool": "search", "summary": pattern[:200], "decision": "auto"})
         found = "\n".join(hits) or "(no matches; secret-looking files are not searched)"
-        return untrusted("search results", self.ws.rel(start), found)
+        return untrusted("search results", rel, found)
 
     def t_run_command(self, command, reason="", timeout=120):
         ok, why = self.approve("run_command", command, style(f"  why: {reason}", DIM) if reason else "")
@@ -704,36 +852,65 @@ class Agent:
         print(style(shown.rstrip() or "(no output)", DIM))
         return untrusted("command output", f"`{command}` (exit code {proc.returncode})", cut(output))
 
-    def change_file(self, name, full, new_text, reason):
-        rel = self.ws.rel(full)
-        if self.ws.is_secret(full):
+    def check_destination(self, parts, chain, tail, info):
+        with self.ws.locate(parts) as (parent, current_chain, current_tail):
+            current = self.ws.entry(parent, tail[-1]) if len(current_tail) == 1 else None
+            if (current_chain, current_tail, file_version(current)) != (chain, tail, file_version(info)):
+                raise Fail("the file or its folder changed; ask again")
+
+    def change_file(self, name, path, new_text, reason, match=None):
+        parts = self.ws.parts(path)
+        rel = os.sep.join(parts) or "."
+        if not parts:
+            raise Fail(f"{rel} is not a file")
+        if self.ws.is_secret(parts):
             raise Fail(f"{rel} looks like it holds keys or private values; the AI may not change it")
-        old_text = ""
-        if os.path.exists(full):
-            with open(full, encoding="utf-8") as f:
+        with self.ws.locate(parts) as (parent, chain, tail), ExitStack() as stack:
+            info = self.ws.entry(parent, tail[0]) if len(tail) == 1 else None
+            old_text = ""
+            if info is not None:
+                f, info = stack.enter_context(self.ws.open_file(parent, tail[0], text=True, writable=True))
                 old_text = f.read()
-        diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
-                                            f"a/{rel}", f"b/{rel}"))
-        ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), cut(diff, 6000) or "(no change)")
-        if not ok:
-            return why
-        os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
-        with open(full, "w", encoding="utf-8") as f:
-            f.write(new_text)
+                if file_version(os.fstat(f.fileno())) != file_version(info):
+                    raise Fail("the file changed while reading it; ask again")
+            if match is not None:
+                if info is None:
+                    raise Fail(f"{rel} is not a file")
+                count = old_text.count(match)
+                if count != 1:
+                    raise Fail(f"the text to replace occurs {count} times in {rel}, not once")
+                new_text = old_text.replace(match, new_text)
+            diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
+                                                f"a/{rel}", f"b/{rel}"))
+            ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), diff or "(no change)")
+            if not ok:
+                return why
+            self.check_destination(parts, chain, tail, info)
+            for folder in tail[:-1]:
+                # Refuse an entry that appeared since approval, including a symlink.
+                os.mkdir(folder, dir_fd=parent)
+                parent = self.ws.open_dir(folder, parent)
+                stack.callback(os.close, parent)
+                chain += (file_identity(os.fstat(parent)),)
+            dest = tail[-1]
+            with self.ws.stage(parent, new_text, info) as stage:
+                self.check_destination(parts, chain, (dest,), info)
+                if info is None:
+                    # Unlike rename, link fails if someone creates the name first.
+                    os.link("file", dest, src_dir_fd=stage, dst_dir_fd=parent, follow_symlinks=False)
+                else:
+                    # Rename replaces the directory entry; it never follows a
+                    # symlink that appears after the final destination check.
+                    os.replace("file", dest, src_dir_fd=stage, dst_dir_fd=parent)
         return f"{rel} written"
 
     def t_write_file(self, path, content, reason=""):
-        return self.change_file("write_file", self.ws.resolve(path), content, reason)
+        return self.change_file("write_file", path, content, reason)
 
     def t_edit_file(self, path, old_text, new_text, reason=""):
-        full = self.ws.resolve(path)
-        if not os.path.isfile(full):
-            raise Fail(f"{self.ws.rel(full)} is not a file")
-        with open(full, encoding="utf-8") as f:
-            text = f.read()
-        if text.count(old_text) != 1:
-            raise Fail(f"the text to replace occurs {text.count(old_text)} times in {self.ws.rel(full)}, not once")
-        return self.change_file("edit_file", full, text.replace(old_text, new_text), reason)
+        if not isinstance(old_text, str):
+            raise Fail("the text to replace must be a string")
+        return self.change_file("edit_file", path, new_text, reason, match=old_text)
 
     def t_fetch_url(self, url, reason=""):
         check_public_url(url)
@@ -920,11 +1097,15 @@ def main(argv=None):
         if prompt is not None:
             piped = "" if tty(sys.stdin) else sys.stdin.read()
             question = f"{prompt}\n\n{piped}" if piped else prompt
-            Agent(gw, model, os.getcwd(), effort, think, False, session).answer(question)
+            agent = Agent(gw, model, ".", effort, think, False, session)
+            with closing(agent.ws):
+                agent.answer(question)
             return 0
         if not tty(sys.stdin):
             raise Fail("a conversation needs a terminal; for piped text use ai -p \"...\"")
-        return Agent(gw, model, os.getcwd(), effort, think, True, session).loop()
+        agent = Agent(gw, model, ".", effort, think, True, session)
+        with closing(agent.ws):
+            return agent.loop()
     except Fail as err:
         print(f"ai: {err}", file=sys.stderr)
         return 1
