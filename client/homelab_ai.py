@@ -115,6 +115,8 @@ class Gateway:
             return shlex.split(os.environ["AI_BRIDGE"])
         if os.path.exists(LOCAL_BRIDGE):  # on the gateway itself
             return [LOCAL_BRIDGE]
+        if not self.host or self.host.startswith("-") or re.search(r"[\x00-\x1f\x7f-\x9f]", self.host):
+            raise Fail("invalid SSH destination: --host or AI_HOST must be [LOGIN@]NAME without control characters")
         # A new machine accepts the gateway's host key on first contact (it is reached
         # over the tailnet); a key that later changes is still refused.
         cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new"]
@@ -125,13 +127,14 @@ class Gateway:
         if os.path.isdir(ssh_dir) and len(ssh_dir) + len("/homelab-ai-") + 40 < 100:
             cmd += ["-o", "ControlMaster=auto", "-o", f"ControlPath={ssh_dir}/homelab-ai-%C",
                     "-o", "ControlPersist=600"]
-        return cmd + [self.host, "homelab-ai-bridge"]
+        return cmd + ["--", self.host, "homelab-ai-bridge"]
 
     def stream(self, request):
         """Send one request; yield the gateway's answers as they come."""
-        if not shutil.which(self.command()[0]):
+        cmd = self.command()
+        if not shutil.which(cmd[0]):
             raise Fail("ssh is not installed here")
-        proc = subprocess.Popen(self.command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE)
         try:
             proc.stdin.write((json.dumps(request) + "\n").encode("utf-8"))

@@ -36,6 +36,9 @@ exclusive); on the laptop, delete `~/.local/share/homelab-ai`, `~/.local/bin/ai`
 
 The account named in `<login>` must be in `ai-clients` on the gateway (the owner's
 is). The first connection accepts the gateway's host key; a changed one is refused.
+For SSH connections, `ai` rejects empty destinations, leading dashes, and control
+characters, and ends SSH option parsing before the destination so a host setting
+cannot supply SSH options.
 
 ## Use it
 
