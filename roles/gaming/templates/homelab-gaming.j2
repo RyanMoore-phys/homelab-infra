@@ -7,9 +7,12 @@
 #   homelab-gaming off [why]   stop the games, resume the Slurm work
 #   homelab-gaming tick        every minute: stop when idle, retry resumes,
 #                              check resumed jobs, publish metrics
-#   homelab-gaming request     act on the request file ("on" or "off"), written
-#                              by the Start/Stop button, Moonlight's Quit Game
-#                              and the "Stop gaming" entry in the games menu
+#   homelab-gaming request     act on the Start/Stop buttons' request file ("on"
+#                              or "off")
+#   homelab-gaming container-request
+#                              act on the games container's request file, written
+#                              by Moonlight's Quit Game and "Stop gaming" in the
+#                              games menu; only "off" counts
 #   homelab-gaming status      print the state
 #
 # Paused jobs are suspended (frozen, nothing lost) unless their name says they
@@ -21,7 +24,9 @@ set -u
 
 NODE="{{ gaming_slurm_node }}"
 STATE="{{ gaming_state_dir }}"
-REQUEST="{{ gaming_request_dir }}/request"
+# The games container asks through this file. A hacked TV box may control what is
+# in it, so it can only ever stop gaming mode.
+CONTAINER_REQUEST="{{ gaming_request_dir }}/request"
 # The Start/Stop buttons' service asks through its own file.
 API_REQUEST="{{ gaming_api_request_dir }}/request"
 LOG="{{ gaming_log }}"
@@ -125,6 +130,27 @@ refuse() {
   echo "refused: $1" >&2
   write_metrics
   exit 3
+}
+
+# Take request file $1 and print its word. It is moved out of its writer's reach
+# first (a rename within /run) and looked at afterwards, so it cannot be swapped
+# for a link or a pipe in between. Anything but a plain file is never opened.
+take_request() {
+  local dir word=""
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  dir=$(mktemp -d /run/homelab-gaming-taken.XXXXXX) || return 1
+  if mv -T -- "$1" "$dir/request"; then
+    word="not a plain file"
+    if [ -f "$dir/request" ] && [ ! -L "$dir/request" ]; then
+      word=$(head -c 16 "$dir/request" | tr -cd '[:alnum:]')
+    fi
+    # A folder with something in it stays where it is, out of the way: root does
+    # not walk through a tree the container made. /run is emptied at every boot.
+    if [ -d "$dir/request" ] && [ ! -L "$dir/request" ]; then rmdir "$dir/request" 2>/dev/null
+    else rm -f "$dir/request"; fi
+  fi
+  rmdir "$dir" 2>/dev/null
+  echo "${word:-empty}"
 }
 
 # Requeue a job. A job requeued while suspended comes back on hold, so it is
@@ -242,6 +268,10 @@ do_on() {
     if [ ! -S /tmp/.X11-unix/X0 ]; then
       log "the gaming display did not start"; do_off "the display did not start"; refuse "the gaming display did not start"
     fi
+    # The last session's container can leave a stop request as it goes down.
+    [ -z "$(take_request "$CONTAINER_REQUEST")" ] || log "dropped a stop request left by the last session"
+    # Its watcher stops for good if it was flooded; every session starts with it on.
+    systemctl start homelab-gaming-container-request.path || log "the container's stop request waits for the minute timer"
     if ! docker compose -p "$PROJECT" -f "$COMPOSE" up -d >> "$LOG" 2>&1; then
       log "the games container did not start"; do_off "the container did not start"; refuse "the games container did not start"
     fi
@@ -282,6 +312,8 @@ check_resumed() {
 
 do_tick() {
   local t s idle
+  # In case the container's own watcher is not running (see its unit).
+  do_container_request
   t=$(now)
   if [ -e "$STATE/active" ]; then
     if [ -f "$COMPOSE" ] && ! container_running && [ $(( t - $(cat "$STATE/active") )) -gt 120 ]; then
@@ -305,19 +337,26 @@ do_tick() {
   write_metrics
 }
 
-# Each request file is read and removed; a refusal of one does not stop the other.
+# The subshell keeps a refusal (which exits) from ending the script early.
 do_request() {
-  local f r
-  for f in "$REQUEST" "$API_REQUEST"; do
-    [ -f "$f" ] || continue
-    r=$(head -c 16 "$f" | tr -d '[:space:]')
-    rm -f "$f"
-    case "$r" in
-      on) (do_on) ;;
-      off) do_off "requested" ;;
-      *) log "ignored a request that was neither on nor off" ;;
-    esac
-  done
+  local word
+  word=$(take_request "$API_REQUEST")
+  case "$word" in
+    "") ;;
+    on) (do_on) ;;
+    off) do_off "requested" ;;
+    *) log "ignored a button request that was neither on nor off" ;;
+  esac
+}
+
+do_container_request() {
+  local word
+  word=$(take_request "$CONTAINER_REQUEST")
+  case "$word" in
+    "") ;;
+    off) [ ! -e "$STATE/active" ] || do_off "requested from the games" ;;
+    *) log "ignored a request from the games container: it may only say off" ;;
+  esac
 }
 
 label() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n'; }
@@ -390,8 +429,8 @@ do_status() {
 mkdir -p "$STATE"
 case "${1:-}" in
   status) do_status; exit 0 ;;
-  on|off|tick|request) ;;
-  *) echo "usage: homelab-gaming on|off [why]|tick|request|status" >&2; exit 2 ;;
+  on|off|tick|request|container-request) ;;
+  *) echo "usage: homelab-gaming on|off [why]|tick|request|container-request|status" >&2; exit 2 ;;
 esac
 exec 9> /run/lock/homelab-gaming.lock
 flock -w 300 9 || { log "busy: another run held the lock for 5 minutes"; exit 1; }
@@ -400,4 +439,5 @@ case "$1" in
   off) do_off "${2:-requested}" ;;
   tick) do_tick ;;
   request) do_request ;;
+  container-request) do_container_request ;;
 esac
