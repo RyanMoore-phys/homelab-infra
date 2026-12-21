@@ -1,3 +1,20 @@
+# Before anything is written: a bad line on disk goes live at the next restart. In
+# an exports file, an empty name or a stray space means "everyone".
+- name: Refuse an export that does not name its clients one by one
+  ansible.builtin.assert:
+    that:
+      - item.name is match('[A-Za-z0-9_-]+\\Z')
+      - item.clients | default([]) | length > 0
+      - item.clients | rejectattr('host', 'match', '[A-Za-z0-9][A-Za-z0-9.:-]*\\Z') | list | length == 0
+      - item.clients | rejectattr('options', 'match', '[a-z0-9_=,]+\\Z') | list | length == 0
+    fail_msg: >-
+      {{ item.name }}: list every client by its own name or address (no range, no
+      wildcard, not empty), with its options and no spaces
+    quiet: true
+  loop: "{{ nfs_exports }}"
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Install the NFS server
   ansible.builtin.apt:
     name: nfs-kernel-server
@@ -14,13 +31,3 @@
   loop_control:
     label: "{{ item.name }}"
   notify: Re-export NFS shares
-
-- name: Refuse exports open to everyone
-  ansible.builtin.assert:
-    that:
-      - item.1.host not in ['*', '0.0.0.0/0']
-    fail_msg: "{{ item.0.name }}: export to '{{ item.1.host }}' is open to everyone"
-    quiet: true
-  loop: "{{ nfs_exports | subelements('clients') }}"
-  loop_control:
-    label: "{{ item.0.name }}"
