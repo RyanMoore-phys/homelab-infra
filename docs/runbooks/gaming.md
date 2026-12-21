@@ -188,8 +188,18 @@ Before moving the lab to another site: wire the gateway's internet connection
 
 ## Add a console or an emulator
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b721281383376435d21334d8b6d8edd47c924c6aac4bf34bdb2411a19c8dc652 -->
+
 * **A console's folder:** add its ES-DE name to `games_share_systems`
   (`roles/games_share/defaults/main.yml`) and deploy the NFS server.
+  The server rejects symlinks in managed paths so share writers cannot redirect
+  permission changes. The parent of a custom share path must already exist.
+  If the role reports a symlink, inspect it on the NFS server before replacing
+  it with a real directory.
+
+<!-- /coderabbit-ai-generated:v1 -->
 * **An emulator from Ubuntu:** add the package to `gaming_apt_emulators`
   (`roles/gaming/defaults/main.yml`).
 * **An emulator from its maker** (AppImage): add it to `gaming_downloads` with
