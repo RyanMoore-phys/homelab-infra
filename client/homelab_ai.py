@@ -85,6 +85,12 @@ def style(text, code, stream=sys.stdout):
     return f"{code}{text}{RESET}" if tty(stream) else text
 
 
+def approval_text(text):
+    """Make terminal controls visible and distinguish them from literal escapes."""
+    return "".join(char if char.isprintable() and char != "\\" else repr(char)[1:-1]
+                   for char in text)
+
+
 def read_settings():
     conf = {"AI_HOST": "main", "AI_EFFORT": "low", "AI_SSH_KEY": ""}
     try:
@@ -594,13 +600,19 @@ class Agent:
         )
 
     # --- approvals -------------------------------------------------------------
-    def approve(self, name, summary, detail=""):
+    def approve(self, name, summary, reason="", *, diff=()):
         if not self.interactive:
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "declined (not interactive)"})
             return False, "the person is not at the keyboard (one-shot mode); not done"
-        print(style(f"\n⏵ {name}: ", BOLD) + summary)
-        if detail:
-            print(detail)
+        print(style(f"\n⏵ {name}: ", BOLD) + approval_text(summary))
+        if reason:
+            print(style(f"  why: {approval_text(reason)}", DIM))
+        if diff:
+            # Keep the line breaks supplied by difflib, escaping any within a chunk.
+            preview = "".join(approval_text(line[:-1]) + "\n" if line.endswith("\n")
+                              else approval_text(line) for line in diff)
+            print(cut(preview, 6000) or "(no change)")
+        sys.stdout.flush()
         answer = ask_tty(style("  Allow? [y/N] ", BOLD)).strip().lower()
         if answer in ("y", "yes"):
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "approved"})
@@ -690,7 +702,7 @@ class Agent:
         return untrusted("search results", self.ws.rel(start), found)
 
     def t_run_command(self, command, reason="", timeout=120):
-        ok, why = self.approve("run_command", command, style(f"  why: {reason}", DIM) if reason else "")
+        ok, why = self.approve("run_command", command, reason)
         if not ok:
             return why
         timeout = min(900, max(1, int(timeout or 120)))
@@ -712,9 +724,9 @@ class Agent:
         if os.path.exists(full):
             with open(full, encoding="utf-8") as f:
                 old_text = f.read()
-        diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
-                                            f"a/{rel}", f"b/{rel}"))
-        ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), cut(diff, 6000) or "(no change)")
+        diff = difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
+                                    f"a/{rel}", f"b/{rel}")
+        ok, why = self.approve(name, rel, reason, diff=diff)
         if not ok:
             return why
         os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
@@ -737,7 +749,7 @@ class Agent:
 
     def t_fetch_url(self, url, reason=""):
         check_public_url(url)
-        ok, why = self.approve("fetch_url", url, style(f"  why: {reason}", DIM) if reason else "")
+        ok, why = self.approve("fetch_url", url, reason)
         if not ok:
             return why
         opener = public_opener()

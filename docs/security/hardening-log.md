@@ -175,7 +175,19 @@ fixed the same day:
 | Motion controls need a controller with motion sensors; without `/dev/uhid` Sunshine could make only an Xbox pad, which has none | Wii games that need motion (bowling, dancing) cannot be played | owner's yes: the games container may open `/dev/uhid` (udev rule to its device group, the compose file's device list); the input devices made through it go to the container too, matched by path (a Bluetooth LE keyboard would match; the gateway has no Bluetooth); the host's HID drivers now parse virtual devices the container describes, a wider kernel surface than `/dev/uinput`, accepted ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)) |
 | A hung game or a dialog no controller can answer left the stream stuck (choosing the Wii Menu: Dolphin's "Wii Menu missing" warning behind a hung game, a black screen) | only quitting Moonlight got out | `homelab-back-to-menu`: hold - and + for 2 s closes any game (never with LB or RB, Moonlight's leave combination); Dolphin closes on such a warning (`AbortOnPanicAlert`) |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:50d2b1f22917c32c4d448459067b51d5d6aef6724c906ff673840a04ebc20945 -->
+
+## 2026-12-21: terminal display for AI approvals
+
+| Finding | Risk | Fix |
+|---|---|---|
+| The client printed model-provided approval text with terminal controls intact | The person could approve a command whose visible text did not match what the shell would receive | The client shows controls as visible escapes in approval prompts, following the command visibility rule in [ADR-0014](../decisions/0014-ai-mode-on-the-gpu-gateway.md). The full command is shown before the prompt, and approval still passes the original command to the shell. |
+
 ## Traps worth knowing
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. **Docker publishes around ufw.** Bind every published port to an address.
 2. **Tailscale accepts on `tailscale0` before ufw**, for input and forwarding.
