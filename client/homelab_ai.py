@@ -495,8 +495,8 @@ def public_addresses(host, port):
     return infos
 
 
-def check_public_url(url):
-    """Refuse anything but a public web address (no lab, tailnet or private hosts)."""
+def check_web_url(url):
+    """Check the URL without network access and return its host and port."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise Fail("only http and https addresses can be fetched")
@@ -505,7 +505,14 @@ def check_public_url(url):
     host = parts.hostname.lower().rstrip(".")
     if "." not in host or host.endswith(LOCAL_SUFFIXES) or host == "localhost":
         raise Fail(f"{host} is a local, lab or tailnet name; refused")
-    public_addresses(host, parts.port or (443 if parts.scheme == "https" else 80))
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        pass  # Hostnames are checked by the resolver only after approval.
+    else:
+        if not is_public(literal):
+            raise Fail(f"{host} is a non-public address; refused")
+    return host, parts.port or (443 if parts.scheme == "https" else 80)
 
 
 def connect_public(host, port, timeout):
@@ -557,7 +564,7 @@ class PublicHTTPSHandler(urllib.request.HTTPSHandler):
 
 class SafeRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_public_url(newurl)
+        public_addresses(*check_web_url(newurl))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -736,10 +743,11 @@ class Agent:
         return self.change_file("edit_file", full, text.replace(old_text, new_text), reason)
 
     def t_fetch_url(self, url, reason=""):
-        check_public_url(url)
+        host, port = check_web_url(url)
         ok, why = self.approve("fetch_url", url, style(f"  why: {reason}", DIM) if reason else "")
         if not ok:
             return why
+        public_addresses(host, port)
         opener = public_opener()
         req = urllib.request.Request(url, headers={"User-Agent": "homelab-ai/" + VERSION})
         try:

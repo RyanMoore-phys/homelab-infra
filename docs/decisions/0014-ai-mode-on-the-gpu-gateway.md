@@ -55,9 +55,18 @@ the AI alone (`command="homelab-ai-bridge",restrict`).
   * read a file that looks like a key or private values (`.env`, `*.key`, SSH
     folders, the real inventory);
   * fetch a web page (the full address shown);
-* never: fetch a lab, tailnet, local or private address (refused before asking,
-  redirects included); change a secret-looking file; act when nobody is at the
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d82a350b6890b8239c059a713a8306ed8b2ad4cff01bc9948dc53a7c89f3e7b5 -->
+
+* never: fetch a lab, tailnet, local or private address (redirects included).
+  Local names and non-public IP literals are rejected without a lookup.
+  Hostnames are resolved only after approval, since the DNS query itself can
+  disclose the name. A non-public answer is refused before any connection.
+  The AI may not change a secret-looking file or act when nobody is at the
   keyboard (one-shot `ai -p` declines every action).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Everything the model reads is passed to it marked as data, not instructions, and
 its instructions say to report instructions it finds instead of following them.
