@@ -401,6 +401,23 @@ Fixes: the 7B is served from the SSD (`ssd: true`, copied by root, 0644). The sw
 | Nothing left | a second dry run | changed=0 |
 | A real start | `ai deepseek-r1-7b` | pending (the owner; it pauses research jobs) |
 
+### Fixes from an outside review (2026-12-21), before any apply
+
+CodeRabbit's pull requests, checked and taken in a smaller form ([hardening log](security/hardening-log.md#2026-12-21-an-outside-review)).
+Everything below ran on the owner's Mac, in containers without a network. Nothing has been applied to a machine yet.
+
+| Control | Test | Result |
+|---|---|---|
+| Array tasks | the rendered gaming switch against a stand-in Slurm: tasks of array 675 on the gateway and on node1 | only the gateway's task paused, resumed or requeued; with Slurm silent the list is kept and a new start refused; a plain-number record from before still resumes |
+| The container's stop request | the rendered switch given "on", a link to `/etc/shadow`, a pipe, folders and a 200 kB file | none starts gaming, stops it or hangs; "off" stops it; an "off" left by the last session does not end the next |
+| The buttons after a flood | the units under systemd in a container, old and new, then 40 odd requests in the container's folder | old: the shared watcher failed, both buttons dead; new: only the container's watcher failed, both buttons work, quitting is still immediate |
+| A campaign stage starting while AI mode waits | the rendered AI switch, old and new, against the same stand-in | old: job paused and model started; new: AI mode ends with the reason, before either |
+| The games share's folders | the role's tasks as root in a container, with links planted at `saves` and `romm` | old: both targets handed to uid 1500; new: refused by name, targets untouched; second run changed=0 |
+| `ai` 0.1.4 | `client/test_homelab_ai.py` on Python 3.9 and 3.13 | 7 of 7; 0.1.3 fails the six that can run on it (the seventh would read `/dev/zero` for ever) |
+| Exports and key entries | the two checks on 29 made-up entries, and on the real inventories (no machine contacted) | 9 good accepted, 20 bad refused; every real entry passes |
+| The Tailscale port exception | the router role's tasks with a stand-in `ufw` holding two copies of the rule | both removed, nothing else; second run changed=0 |
+| The private-data guard | a test repository with a file named `-s`, accents, a line break in a name, an unreadable file, `/32` | old: "clean (1 files)"; new: all seven reported, the CGNAT block alone accepted |
+
 ### The gateway's new processor, memory and cooler (2026-12-24)
 
 Owner: a 16-core processor (32 threads), a 32 GB module beside the old 8 GB one, and a new cooler; "update slurm for tasks in the future as well as on the homelab-infra repo". Only the Slurm role was applied. The whole playbook's dry run also showed changes that are not part of this and were left alone: network settings of the `lab_mesh` and `router` roles, and the games display's GPU address (the card moved from PCI 1 to PCI 6), which was applied afterwards by itself (owner's yes).
