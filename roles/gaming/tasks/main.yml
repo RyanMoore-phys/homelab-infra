@@ -36,8 +36,8 @@
   ansible.builtin.copy:
     dest: /etc/tmpfiles.d/homelab-gaming.conf
     content: |
-      # Managed by Ansible (gaming role). Where "on" and "off" requests arrive; the
-      # games container's user may write here (Stop gaming, Quit Game), nothing more.
+      # Managed by Ansible (gaming role). Where the games container asks to stop
+      # (Stop gaming, Quit Game); its user may write here, nothing more.
       d {{ gaming_request_dir }} 0770 root {{ gaming_group }} -
       # The display's X cookie, readable only by the games container's user.
       d {{ gaming_x_dir }} 0755 root root -
@@ -66,10 +66,9 @@
       content: |
         # Managed by Ansible (gaming role).
         [Unit]
-        Description=Watch for gaming mode requests
+        Description=Watch for the Start and Stop buttons' requests
 
         [Path]
-        PathExists={{ gaming_request_dir }}/request
         PathExists={{ gaming_api_request_dir }}/request
 
         [Install]
@@ -83,6 +82,29 @@
         [Service]
         Type=oneshot
         ExecStart=/usr/local/sbin/homelab-gaming request
+    # The games container has a watcher of its own. A hacked one can flood it until
+    # systemd gives up on it; the buttons keep theirs, and the minute timer still
+    # reads the container's request.
+    - name: homelab-gaming-container-request.path
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Watch for the games container's stop request
+
+        [Path]
+        PathExists={{ gaming_request_dir }}/request
+
+        [Install]
+        WantedBy=multi-user.target
+    - name: homelab-gaming-container-request.service
+      content: |
+        # Managed by Ansible (gaming role).
+        [Unit]
+        Description=Act on the games container's stop request
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-gaming container-request
     - name: homelab-gaming-tick.service
       content: |
         # Managed by Ansible (gaming role).
@@ -129,11 +151,13 @@
 - name: Start watching for requests, and the minute timer
   ansible.builtin.systemd_service:
     name: "{{ item }}"
-    state: started
+    # A watcher reads its paths when it starts, so a changed one is restarted.
+    state: "{{ 'restarted' if gaming_units is changed else 'started' }}"
     enabled: true
     daemon_reload: true
   loop:
     - homelab-gaming-request.path
+    - homelab-gaming-container-request.path
     - homelab-gaming-tick.timer
   when: not ansible_check_mode or gaming_units is not changed
 

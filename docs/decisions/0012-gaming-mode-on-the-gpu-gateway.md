@@ -57,6 +57,10 @@ warning that leaves in the job's log and marks the job "affected" or "clean".
   unprivileged user, sandboxed by systemd, localhost only, published over
   HTTPS. It takes a token and only Grafana's two addresses as origins, and its
   one power is writing "on" or "off" into a folder the switch reads.
+* **The games container** asks to stop through a folder of its own, with its own
+  watcher. Only "off" counts there, and flooding it cannot stop the buttons'
+  watcher (2026-12-21; until then the two shared one, and an "on" from the
+  container was obeyed).
 
 **A compromised TV or streaming box:**
 * It may join the tailnet only under a tag whose access rule allows Sunshine's
