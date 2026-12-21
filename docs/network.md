@@ -19,7 +19,6 @@ A node's own tailnet address is a fallback for when the gateway is down
 |---|---|---|
 | Lab → Internet | allow | ufw route allow `lan_if → wan_if`; the lab range is masqueraded out `wan_if` by its own nftables table, `homelab_nat` (kept out of ufw, whose reloads used to duplicate the rule) |
 | Lab → home network | **deny** | ufw route deny to `home_cidr`, first in the routed rule list |
-| Lab → home, UDP from port 41641 | allow (narrow exception) | nodes keep direct WireGuard paths to tailnet devices on the home network; ufw route allow above the deny |
 | Tailnet → lab | allow | Tailscale `ts-forward` accepts, `ts-postrouting` masquerades: nodes see the gateway's lab address |
 | Lab → tailnet devices | allow (**known gap**) | Tailscale `ts-forward -o tailscale0 -j ACCEPT` runs before ufw; closing it needs Tailscale ACLs |
 | Home network → lab | deny | no route on the ISP router; routed default policy is DROP |

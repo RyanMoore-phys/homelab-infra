@@ -1,8 +1,6 @@
 # The gateway has two interfaces: lan_if (lab switch) and wan_if (upstream /
 # home network). The lab reaches the internet through NAT on wan_if, but may
-# not open connections to anything on the home network itself, except UDP from
-# Tailscale's port, so nodes keep direct WireGuard paths to tailnet devices that
-# sit on the home network.
+# not open connections to anything on the home network itself.
 router_block_home_lan: true
 # Which lab addresses this host forwards and masquerades. Empty: the whole lab
 # (lab_cidr). When the lab and the upstream share one wire and one port
