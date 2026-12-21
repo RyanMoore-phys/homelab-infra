@@ -295,7 +295,8 @@ again with the new size.
 | "First play of ..." and a progress bar before a Wii or GameCube game | It is being copied to the gateway's SSD, once ([loading times](#loading-times-and-stutter)); later launches start at once |
 | The game also stutters on the gateway's own monitor | Not the stream: see [loading times and stutter](#loading-times-and-stutter) |
 | A research job is marked "affected" | One episode was cut short when it resumed; that seed may not repeat a same-seed run exactly. The log names it |
-| The phone says "jobs still suspended after gaming ended" | The switch could not resume them; it retries every minute. By hand: `sudo homelab-gaming status`, then `sudo scontrol resume <job>` |
+| The phone says "jobs still suspended after gaming ended" | The switch could not resume them; it retries every minute. By hand: `sudo homelab-gaming status`, then `sudo scontrol resume <job>` with the number exactly as shown: `675_3` is one task, `675` alone is its whole array |
+| "Refused: jobs from the last session are still paused" | Gaming mode does not start until they are resumed, because starting clears the list of paused jobs. The row above says how to resume them by hand; within a minute the switch sees it and Start works |
 
 Stop everything by hand: `sudo homelab-gaming off`. State: `sudo homelab-gaming
 status`. Logs on the gateway: `/var/log/homelab-gaming.log` (the switch),
