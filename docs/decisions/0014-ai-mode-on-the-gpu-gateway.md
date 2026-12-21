@@ -48,14 +48,18 @@ the AI alone (`command="homelab-ai-bridge",restrict`).
 
 **What the model may do (the person's own machine, in the folder `ai` started in):**
 * on its own: list, read and search files inside that folder; never outside it;
-  never `.git` or tool folders;
+  never `.git` or tool folders; a search skips links instead of following them;
 * after the person's yes, each time:
-  * run a command (shown exactly);
+  * run a command (shown exactly: control characters, which could redraw the
+    screen, are printed as visible marks, here and in everything the model or a
+    command outputs);
   * create or change a file (shown as a diff);
   * read a file that looks like a key or private values (`.env`, `*.key`, SSH
     folders, the real inventory);
   * fetch a web page (the full address shown);
-* never: fetch a lab, tailnet, local or private address (refused before asking,
+* never: fetch a lab, tailnet, local or private address (a local name or a
+  private number is refused before asking; a public-looking name is looked up only
+  after the yes, because the lookup itself can carry data out, and refused then;
   redirects included); change a secret-looking file; act when nobody is at the
   keyboard (one-shot `ai -p` declines every action).
 

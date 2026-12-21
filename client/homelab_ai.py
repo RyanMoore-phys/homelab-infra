@@ -55,7 +55,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 CONFIG = os.path.expanduser("~/.config/homelab-ai/env")
 LOCAL_BRIDGE = "/usr/local/bin/homelab-ai-bridge"
 EFFORTS = ("off", "low", "high", "xhigh")
@@ -83,6 +83,19 @@ def tty(stream):
 
 def style(text, code, stream=sys.stdout):
     return f"{code}{text}{RESET}" if tty(stream) else text
+
+
+def visible(text):
+    """Text from the model, a file or a command, safe to print: control characters are
+    shown (an escape as \u241b, a carriage return as \u240d) instead of obeyed, so nothing
+    can move the cursor and rewrite what an approval shows. Line breaks and tabs stay."""
+    return "".join(c if c in "\n\t" or c.isprintable() else
+                   chr(0x2400 + ord(c)) if ord(c) < 32 else f"<U+{ord(c):04X}>" for c in text)
+
+
+def quoted(text):
+    """The same for one value in an approval: its further lines are marked as its own."""
+    return visible(text).replace("\n", "\n  \u2502 ")
 
 
 def read_settings():
@@ -125,7 +138,7 @@ class Gateway:
         if os.path.isdir(ssh_dir) and len(ssh_dir) + len("/homelab-ai-") + 40 < 100:
             cmd += ["-o", "ControlMaster=auto", "-o", f"ControlPath={ssh_dir}/homelab-ai-%C",
                     "-o", "ControlPersist=600"]
-        return cmd + [self.host, "homelab-ai-bridge"]
+        return cmd + ["--", self.host, "homelab-ai-bridge"]  # --: the host is never an option
 
     def stream(self, request):
         """Send one request; yield the gateway's answers as they come."""
@@ -430,10 +443,11 @@ class Workspace:
         return os.path.relpath(full, self.root)
 
     def is_secret(self, full):
+        # Whatever the case: on a Mac's disk .SSH is .ssh.
         parts = self.rel(full).split(os.sep)
         if parts[-1].endswith(".example.yml") or parts[-1].endswith(".example"):
             return False
-        return bool(SECRET_NAME.search(parts[-1])) or any(p in SECRET_DIRS for p in parts[:-1])
+        return bool(SECRET_NAME.search(parts[-1])) or any(p.casefold() in SECRET_DIRS for p in parts[:-1])
 
     def walk(self, start):
         for dirpath, dirnames, filenames in os.walk(start):
@@ -495,8 +509,10 @@ def public_addresses(host, port):
     return infos
 
 
-def check_public_url(url):
-    """Refuse anything but a public web address (no lab, tailnet or private hosts)."""
+def check_web_url(url):
+    """Refuse what is not a public web address (no lab, tailnet or private hosts), and
+    return its host and port. This looks nothing up: a DNS question already tells the
+    domain's owner something, so it waits for the person's yes (public_addresses)."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise Fail("only http and https addresses can be fetched")
@@ -505,7 +521,13 @@ def check_public_url(url):
     host = parts.hostname.lower().rstrip(".")
     if "." not in host or host.endswith(LOCAL_SUFFIXES) or host == "localhost":
         raise Fail(f"{host} is a local, lab or tailnet name; refused")
-    public_addresses(host, parts.port or (443 if parts.scheme == "https" else 80))
+    try:
+        public = is_public(ipaddress.ip_address(host))
+    except ValueError:
+        public = True  # a name: judged by its addresses, after the yes
+    if not public:
+        raise Fail(f"{host} is not a public address; refused")
+    return host, parts.port or (443 if parts.scheme == "https" else 80)
 
 
 def connect_public(host, port, timeout):
@@ -557,7 +579,7 @@ class PublicHTTPSHandler(urllib.request.HTTPSHandler):
 
 class SafeRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_public_url(newurl)
+        public_addresses(*check_web_url(newurl))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -594,13 +616,16 @@ class Agent:
         )
 
     # --- approvals -------------------------------------------------------------
-    def approve(self, name, summary, detail=""):
+    def approve(self, name, summary, reason="", diff=""):
         if not self.interactive:
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "declined (not interactive)"})
             return False, "the person is not at the keyboard (one-shot mode); not done"
-        print(style(f"\n⏵ {name}: ", BOLD) + summary)
-        if detail:
-            print(detail)
+        print(style(f"\n⏵ {name}: ", BOLD) + quoted(summary))
+        if reason:
+            print(style(f"  why: {quoted(reason)}", DIM))
+        if diff:
+            print(visible(diff))
+        sys.stdout.flush()
         answer = ask_tty(style("  Allow? [y/N] ", BOLD)).strip().lower()
         if answer in ("y", "yes"):
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "approved"})
@@ -610,7 +635,7 @@ class Agent:
         return False, "the person declined" + (f": {why}" if why else "")
 
     def note(self, text):
-        print(style(f"· {text}", DIM, sys.stderr), file=sys.stderr)
+        print(style(f"· {visible(text)}", DIM, sys.stderr), file=sys.stderr)
 
     # --- the tools ---------------------------------------------------------------
     def run_tool(self, name, args):
@@ -672,9 +697,13 @@ class Agent:
         hits = []
         files = [start] if os.path.isfile(start) else self.ws.walk(start)
         for full in files:
-            if self.ws.is_secret(full) or os.path.getsize(full) > MAX_READ_BYTES:
+            # A link is skipped, not followed: it can lead out of the folder or to a file
+            # whose own name says it is secret. So are pipes and devices.
+            if os.path.islink(full) or not os.path.isfile(full) or self.ws.is_secret(full):
                 continue
             try:
+                if os.path.getsize(full) > MAX_READ_BYTES:
+                    continue
                 with open(full, encoding="utf-8") as f:
                     for n, line in enumerate(f, 1):
                         if rx.search(line):
@@ -690,7 +719,7 @@ class Agent:
         return untrusted("search results", self.ws.rel(start), found)
 
     def t_run_command(self, command, reason="", timeout=120):
-        ok, why = self.approve("run_command", command, style(f"  why: {reason}", DIM) if reason else "")
+        ok, why = self.approve("run_command", command, reason)
         if not ok:
             return why
         timeout = min(900, max(1, int(timeout or 120)))
@@ -701,20 +730,24 @@ class Agent:
             return f"the command did not finish in {timeout} s and was stopped"
         output = (proc.stdout + proc.stderr).decode("utf-8", "replace")
         shown = output if len(output) < 2000 else output[:2000] + f"\n[... {len(output) - 2000} more characters]"
-        print(style(shown.rstrip() or "(no output)", DIM))
+        print(style(visible(shown.rstrip()) or "(no output)", DIM))
         return untrusted("command output", f"`{command}` (exit code {proc.returncode})", cut(output))
+
+    def may_change(self, full):
+        """Refuse a secret-looking file, before anything about its content is said."""
+        if self.ws.is_secret(full):
+            raise Fail(f"{self.ws.rel(full)} looks like it holds keys or private values; the AI may not change it")
 
     def change_file(self, name, full, new_text, reason):
         rel = self.ws.rel(full)
-        if self.ws.is_secret(full):
-            raise Fail(f"{rel} looks like it holds keys or private values; the AI may not change it")
+        self.may_change(full)
         old_text = ""
         if os.path.exists(full):
             with open(full, encoding="utf-8") as f:
                 old_text = f.read()
         diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
                                             f"a/{rel}", f"b/{rel}"))
-        ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), cut(diff, 6000) or "(no change)")
+        ok, why = self.approve(name, rel, reason, cut(diff, 6000) or "(no change)")
         if not ok:
             return why
         os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
@@ -727,6 +760,7 @@ class Agent:
 
     def t_edit_file(self, path, old_text, new_text, reason=""):
         full = self.ws.resolve(path)
+        self.may_change(full)
         if not os.path.isfile(full):
             raise Fail(f"{self.ws.rel(full)} is not a file")
         with open(full, encoding="utf-8") as f:
@@ -736,10 +770,11 @@ class Agent:
         return self.change_file("edit_file", full, text.replace(old_text, new_text), reason)
 
     def t_fetch_url(self, url, reason=""):
-        check_public_url(url)
-        ok, why = self.approve("fetch_url", url, style(f"  why: {reason}", DIM) if reason else "")
+        host, port = check_web_url(url)
+        ok, why = self.approve("fetch_url", url, reason)
         if not ok:
             return why
+        public_addresses(host, port)
         opener = public_opener()
         req = urllib.request.Request(url, headers={"User-Agent": "homelab-ai/" + VERSION})
         try:
@@ -769,7 +804,7 @@ class Agent:
             if kind == "delta":
                 if answer.get("reasoning"):
                     if self.think:
-                        sys.stderr.write(style(answer["reasoning"], DIM, sys.stderr))
+                        sys.stderr.write(style(visible(answer["reasoning"]), DIM, sys.stderr))
                         sys.stderr.flush()
                     elif not thinking_shown and tty(sys.stderr):
                         sys.stderr.write(style("thinking…", DIM, sys.stderr))
@@ -782,7 +817,7 @@ class Agent:
                         elif tty(sys.stderr):
                             sys.stderr.write("\r\033[K")
                     started = True
-                    sys.stdout.write(answer["content"])
+                    sys.stdout.write(visible(answer["content"]))
                     sys.stdout.flush()
                     text.append(answer["content"])
             elif kind == "error":
@@ -850,7 +885,7 @@ class Agent:
                 print(style("\n(stopped)", DIM, sys.stderr), file=sys.stderr)
                 self.forget_last_question()
             except Fail as err:
-                print(f"ai: {err}", file=sys.stderr)
+                print(f"ai: {visible(str(err))}", file=sys.stderr)
                 self.forget_last_question()
 
 

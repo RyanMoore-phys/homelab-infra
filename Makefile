@@ -34,10 +34,11 @@ syntax: setup ## Playbook syntax against the example inventory
 	$(BIN)/ansible-playbook -i inventory/hosts.example.yml playbooks/site.yml --syntax-check
 	$(BIN)/ansible-playbook -i inventory/hosts.example.yml playbooks/patch-status.yml --syntax-check
 
-scripts: setup ## Render the roles' shell-script templates and shellcheck them
+scripts: setup ## Render and shellcheck the roles' scripts, compile the Python ones, test the AI client
 	$(BIN)/python scripts/check-script-templates.py
 	$(BIN)/python -m py_compile roles/gaming/files/homelab-gaming-control.py
 	$(BIN)/python -m py_compile client/homelab_ai.py roles/ai/files/homelab-ai-gateway.py roles/ai/files/homelab-ai-bridge
+	$(BIN)/python -m unittest discover -s client
 	$(BIN)/python -m py_compile scripts/gaming-pad-readout.py
 	$(BIN)/python -m json.tool roles/grafana_dashboards/files/homelab-gaming.json > /dev/null
 
