@@ -73,7 +73,17 @@ qwen4-35b-a3b in /Users/you/homelab-infra. /clear forgets, /exit or Ctrl-D ends.
 ›
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:af0cbd463958bee529199d4108cf3aa2cc39d745474e657285beaa1b1fb20792 -->
+
 `--pause`, `--wait` and `--now` answer the question in advance.
+
+If a research campaign is active when AI mode is about to pause or requeue jobs
+or start the model, the switch ends the waiting session, clears its drain, and
+reports the reason in `ai status`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Ending.** AI mode lasts while an `ai` session uses it. When you leave (`/exit`,
 Ctrl-D, Ctrl-C while it waits, or closing the terminal) and no other session holds
