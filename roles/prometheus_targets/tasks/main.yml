@@ -1,3 +1,26 @@
+- name: Require WireGuard addresses before publishing exporter targets
+  ansible.builtin.assert:
+    that:
+      - item in mesh_members
+      - target.mesh_pubkey | default('') | trim | length > 0
+      - target.mesh_ip | default('') is match(ipv4_address)
+      - target.lab_ip | default('') == target.mesh_ip
+      - target.mesh_ip not in wired_addresses
+      - mesh_addresses | select('equalto', target.mesh_ip) | list | length == 1
+    fail_msg: >-
+      {{ item }} must be a keyed lab_mesh member with its own mesh address
+      as lab_ip before Prometheus targets can be published. See the lab
+      network cutover runbook.
+    quiet: true
+  vars:
+    mesh_members: "{{ groups.get('lab_mesh', []) }}"
+    mesh_addresses: "{{ mesh_members | map('extract', hostvars) | map(attribute='mesh_ip', default='') | list }}"
+    wired_addresses: "{{ groups['all'] | map('extract', hostvars) | map(attribute='wire_ip', default='') | list }}"
+    target: "{{ hostvars[item] }}"
+    ipv4_address: '^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\Z'
+  loop: "{{ groups['all'] | sort }}"
+  when: item == inventory_hostname or target.lab_ip is defined or target.gpu_exporter_port is defined
+
 - name: Make the directory Prometheus includes
   ansible.builtin.file:
     path: "{{ prometheus_targets_dir }}"

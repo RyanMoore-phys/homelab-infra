@@ -22,7 +22,22 @@ network's range (the wire keeps its own name, `wire_cidr`; `home_cidr` is the
 wire), keys and exports accept both addresses for the move, and the hand-made
 NFS mounts are listed (`nfs_mounts`) so Ansible keeps them.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:018a01fb29ad903b10f8d44e8fda6961790d0f281e0194b11651734368b2d27b -->
+
 ## Part B
+
+The monitoring play checks that the monitoring host and every exporter target
+are keyed members of `lab_mesh` and use their own `mesh_ip` as `lab_ip` before
+it writes the scrape file. Add new exporters to the mesh before deploying their
+scrape targets. Neither scrape job follows redirects.
+
+On the monitoring host, check that `ip route get <exporter mesh_ip>` uses the lab
+WireGuard interface for remote targets (the monitoring host's own address is
+local). Finish Part C to remove the monitoring host's wired default route.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Before:** the owner picks the time.
 1. Drain Slurm and let the running jobs finish (or requeue them, the owner's call):
