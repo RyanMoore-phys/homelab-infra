@@ -268,6 +268,22 @@ verify_model() {
   done
 }
 
+# Why the GPU is not AI mode's to take, or nothing.
+busy_reason() {
+  [ -e "$GAMING_ACTIVE" ] && { echo "gaming mode is on"; return; }
+  campaign_busy && return
+  local jobs; jobs=$(blocked_jobs | paste -sd' ' -)
+  [ -z "$jobs" ] || echo "a research campaign job runs on $NODE: $jobs"
+}
+
+# The campaign runs outside Slurm, so draining does not keep it from starting a
+# stage while AI mode waits, which can take hours. Asked again before any job is
+# paused and before the model starts; if the machine is taken, AI mode ends.
+still_free() {
+  local why; why=$(busy_reason)
+  [ -z "$why" ] || { start_failed "$why"; return 1; }
+}
+
 # Start the server once no job is running here (paused ones do not count).
 start_if_ready() {
   [ -e "$STATE/active" ] && [ "$(phase)" = waiting ] || return 0
@@ -279,6 +295,7 @@ start_if_ready() {
   nvidia-modprobe -u -c=0 > /dev/null 2>&1 || true
   need=$(need_mb "$name")
   [ "$(avail_mb)" -ge "$need" ] || log "memory short: $(avail_mb) MB free, about $need MB needed; starting anyway"
+  still_free || return 1
   if ! systemctl start "$(unit "$name")"; then
     start_failed "the model server did not start"; return 1
   fi
@@ -287,12 +304,8 @@ start_if_ready() {
 }
 
 refuse_if_busy() {
-  local blocked
-  [ -e "$GAMING_ACTIVE" ] && refuse "gaming mode is on"
-  blocked=$(campaign_busy) && refuse "$blocked"
-  blocked=$(blocked_jobs | paste -sd' ' -)
-  [ -n "$blocked" ] && refuse "a research campaign job runs on $NODE: $blocked"
-  return 0
+  local why; why=$(busy_reason)
+  [ -z "$why" ] || refuse "$why"
 }
 
 do_on() {
@@ -311,13 +324,14 @@ do_on() {
       refuse "AI mode is already on with $(model); turn it off first"
     fi
     echo "AI mode is already on ($(model), $(phase))"
-    if [ "$(phase)" = waiting ]; then
+    if [ "$(phase)" = waiting ] && [ "$how" != wait ]; then
+      still_free || exit 1
       case "$how" in
         requeue) requeue_here ;;
         pause) pause_here "$(model)" ;;
       esac
     fi
-    start_if_ready
+    start_if_ready || exit 1
     write_metrics
     return 0
   fi
