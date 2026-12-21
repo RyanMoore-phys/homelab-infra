@@ -36,6 +36,7 @@ import difflib
 import fnmatch
 import html.parser
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -61,6 +62,7 @@ LOCAL_BRIDGE = "/usr/local/bin/homelab-ai-bridge"
 EFFORTS = ("off", "low", "high", "xhigh")
 MAX_STEPS = 25            # tool rounds in one answer
 MAX_OUTPUT = 20000        # characters of any tool result
+MAX_APPROVAL_DIFF = 6000  # refuse file changes that cannot be shown in full
 MAX_READ_BYTES = 512 * 1024
 MAX_FETCH_BYTES = 2 * 1024 * 1024
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".ansible", ".mypy_cache", ".tox"}
@@ -416,6 +418,11 @@ def cut(text, limit=MAX_OUTPUT):
     return text if len(text) <= limit else text[:limit] + f"\n[... cut: {len(text) - limit} more characters]"
 
 
+def approval_text(text):
+    """Show control characters as text so they cannot alter the approval display."""
+    return "".join(c if c.isprintable() and c != "\\" else repr(c)[1:-1] for c in text)
+
+
 class Workspace:
     def __init__(self, root):
         self.root = os.path.realpath(root)
@@ -709,16 +716,25 @@ class Agent:
         if self.ws.is_secret(full):
             raise Fail(f"{rel} looks like it holds keys or private values; the AI may not change it")
         old_text = ""
-        if os.path.exists(full):
-            with open(full, encoding="utf-8") as f:
+        exists = os.path.exists(full)
+        if exists:
+            with open(full, encoding="utf-8", newline="\n") as f:
                 old_text = f.read()
-        diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
-                                            f"a/{rel}", f"b/{rel}"))
-        ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), cut(diff, 6000) or "(no change)")
+        lines = difflib.unified_diff(io.StringIO(old_text).readlines(), io.StringIO(new_text).readlines(),
+                                     f"a/{rel}", f"b/{rel}")
+        diff = "".join(
+            approval_text(line.removesuffix("\n")) + "\n"
+            + ("" if line.endswith("\n") else "\\ No newline at end of file\n")
+            for line in lines
+        )
+        if len(diff) > MAX_APPROVAL_DIFF:
+            raise Fail(f"the full diff exceeds {MAX_APPROVAL_DIFF} characters; propose a smaller change")
+        summary = approval_text(rel) + (f"  ({approval_text(reason)})" if reason else "")
+        ok, why = self.approve(name, summary, diff or ("(no change)" if exists else "(create empty file)"))
         if not ok:
             return why
         os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
-        with open(full, "w", encoding="utf-8") as f:
+        with open(full, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_text)
         return f"{rel} written"
 
@@ -729,7 +745,7 @@ class Agent:
         full = self.ws.resolve(path)
         if not os.path.isfile(full):
             raise Fail(f"{self.ws.rel(full)} is not a file")
-        with open(full, encoding="utf-8") as f:
+        with open(full, encoding="utf-8", newline="\n") as f:
             text = f.read()
         if text.count(old_text) != 1:
             raise Fail(f"the text to replace occurs {text.count(old_text)} times in {self.ws.rel(full)}, not once")

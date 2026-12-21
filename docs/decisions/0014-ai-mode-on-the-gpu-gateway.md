@@ -63,6 +63,16 @@ Everything the model reads is passed to it marked as data, not instructions, and
 its instructions say to report instructions it finds instead of following them.
 That lowers the chance of being misled; the approvals are what limit the harm.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0852f22c5334e98ec0c5442013e05c80559dabfd9865f9c94a23498eb21db9ce -->
+
+The client shows the complete file diff, with control characters escaped. It
+refuses proposals whose displayed diff exceeds 6,000 characters. Propose a
+smaller change so the person can review everything they would approve.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 **The switch**, as gaming mode (ADR-0012):
 * it refuses while gaming mode, a research campaign stage or a campaign job
   (`sw_*`) runs, and each mode refuses while the other is on (one shared lock);
