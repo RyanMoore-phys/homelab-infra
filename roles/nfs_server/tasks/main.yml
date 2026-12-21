@@ -1,20 +1,3 @@
-- name: Install the NFS server
-  ansible.builtin.apt:
-    name: nfs-kernel-server
-    state: present
-
-- name: Write one exports file per share
-  ansible.builtin.template:
-    src: share.exports.j2
-    dest: "/etc/exports.d/{{ item.name }}.exports"
-    owner: root
-    group: root
-    mode: "0644"
-  loop: "{{ nfs_exports }}"
-  loop_control:
-    label: "{{ item.name }}"
-  notify: Re-export NFS shares
-
 - name: Refuse exports open to everyone
   ansible.builtin.assert:
     that:
@@ -24,3 +7,58 @@
   loop: "{{ nfs_exports | subelements('clients') }}"
   loop_control:
     label: "{{ item.0.name }}"
+
+- name: Install the NFS server
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+
+- name: Check the exports directory
+  ansible.builtin.stat:
+    path: /etc/exports.d
+  register: nfs_server_exports_dir
+
+- name: Create the exports directory when missing
+  ansible.builtin.file:
+    path: /etc/exports.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when:
+    - not nfs_server_exports_dir.stat.exists
+    - nfs_exports | length > 0
+
+- name: Reconcile share exports
+  when: nfs_server_exports_dir.stat.exists or (not ansible_check_mode and nfs_exports | length > 0)
+  block:
+    - name: Write one exports file per share
+      ansible.builtin.template:
+        src: share.exports.j2
+        dest: "/etc/exports.d/{{ item.name }}.exports"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ nfs_exports }}"
+      loop_control:
+        label: "{{ item.name }}"
+      notify: Re-export NFS shares
+
+    - name: Find exports owned by this role
+      ansible.builtin.find:
+        paths: /etc/exports.d
+        patterns: '*.exports'
+        file_type: file
+        read_whole_file: true
+        contains: '\A# Managed by Ansible \(nfs_server role\)\n'
+      register: nfs_server_managed_exports
+
+    - name: Remove exports for shares absent from the inventory
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ nfs_server_managed_exports.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      when: (item.path | basename | splitext | first) not in (nfs_exports | map(attribute='name') | map('string'))
+      notify: Re-export NFS shares

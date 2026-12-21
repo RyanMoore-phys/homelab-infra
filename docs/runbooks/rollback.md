@@ -60,7 +60,28 @@ Changes of 2026-11-30 ([ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trust
 | Images pinned by digest; Prometheus's two-minute stop grace period (node1) | restore `~/skybot-monitor/docker-compose.yml.bak-20261130` or `~/stack/compose.yml.bak-20261130`, then `docker compose up -d` |
 | Per-host `HostKeyAlias` in the inventories | not to be undone: the shared `{{ inventory_hostname }}` form checks the wrong host key on delegated tasks |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:940c31657968e24be70fbd42b7fe05ef6403f57c07a9204f8abc62283e241a70 -->
+
+### Retire an NFS export
+
+First apply the updated role with the current `nfs_exports` inventory so it
+marks the files it owns. To retire a share, remove its entry, run
+`make check LIMIT=nfs_server`, and review the proposed file removal before
+running `make apply LIMIT=nfs_server`. The role removes only marked export
+files and reloads NFS. It does not delete the shared data.
+
+For a share removed before its file was marked, the role cannot establish
+ownership. On the NFS server, confirm that the obsolete file was created by
+this role and is no longer wanted. With approval, remove that specific
+`/etc/exports.d/<name>.exports` file and run `sudo exportfs -ra`. Check
+`sudo exportfs -v` to confirm the retired export is gone and the remaining
+shares are still listed.
+
 Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gateway.md)):
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 | Change | Undo |
 |---|---|
