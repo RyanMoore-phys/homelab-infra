@@ -98,7 +98,17 @@ before reading anything that looks like a key or private values, and may not
 change such files. It cannot fetch lab, tailnet or private addresses. With `-p`
 nobody is there to ask, so it declines every action.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f0221034b1ebe206d42a953239c4b309412bba49bf8cd69b5a5d7c7e3d13a316 -->
+
+Each search has a two-second time limit. The client runs it in a separate
+Python process so a slow regular expression cannot stall the conversation. If
+a search times out, narrow the path or simplify the expression.
+
 Treat its answers as you would a stranger's: read a command before you allow it.
+
+<!-- /coderabbit-ai-generated:v1 -->
 What it reads (files, command output, web pages) can contain instructions meant
 to mislead it; that is why every action waits for you.
 

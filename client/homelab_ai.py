@@ -62,6 +62,7 @@ EFFORTS = ("off", "low", "high", "xhigh")
 MAX_STEPS = 25            # tool rounds in one answer
 MAX_OUTPUT = 20000        # characters of any tool result
 MAX_READ_BYTES = 512 * 1024
+SEARCH_TIMEOUT = 2       # seconds for the whole search worker
 MAX_FETCH_BYTES = 2 * 1024 * 1024
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".ansible", ".mypy_cache", ".tox"}
 SECRET_NAME = re.compile(
@@ -441,6 +442,29 @@ class Workspace:
             for name in sorted(filenames):
                 yield os.path.join(dirpath, name)
 
+    def search(self, pattern, start):
+        try:
+            rx = re.compile(pattern)
+        except (re.error, OverflowError, RecursionError) as err:
+            raise Fail(f"bad regular expression: {str(err)[:200]}") from None
+        hits = []
+        files = [start] if os.path.isfile(start) else self.walk(start)
+        for full in files:
+            if self.is_secret(full) or os.path.getsize(full) > MAX_READ_BYTES:
+                continue
+            try:
+                with open(full, encoding="utf-8") as f:
+                    for n, line in enumerate(f, 1):
+                        if rx.search(line):
+                            hits.append(f"{self.rel(full)}:{n}: {line.rstrip()[:300]}")
+                            if len(hits) >= 200:
+                                break
+            except (UnicodeDecodeError, OSError):
+                continue
+            if len(hits) >= 200:
+                break
+        return hits
+
 
 class Html2Text(html.parser.HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "template"}
@@ -664,29 +688,27 @@ class Agent:
 
     def t_search(self, pattern, path="."):
         start = self.ws.resolve(path)
-        try:
-            rx = re.compile(pattern)
-        except re.error as err:
-            raise Fail(f"bad regular expression: {err}") from None
+        if not isinstance(pattern, str):
+            raise TypeError("pattern must be a string")
         self.note(f"search {pattern!r} in {self.ws.rel(start)}")
-        hits = []
-        files = [start] if os.path.isfile(start) else self.ws.walk(start)
-        for full in files:
-            if self.ws.is_secret(full) or os.path.getsize(full) > MAX_READ_BYTES:
-                continue
-            try:
-                with open(full, encoding="utf-8") as f:
-                    for n, line in enumerate(f, 1):
-                        if rx.search(line):
-                            hits.append(f"{self.ws.rel(full)}:{n}: {line.rstrip()[:300]}")
-                            if len(hits) >= 200:
-                                break
-            except (UnicodeDecodeError, OSError):
-                continue
-            if len(hits) >= 200:
-                break
+        # The regex engine can stall inside one match, so time out a separate
+        # process rather than checking the clock between lines.
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-S", os.path.abspath(__file__), "--search-worker"],
+                input=json.dumps([self.ws.root, start, pattern]), encoding="ascii",
+                capture_output=True, timeout=SEARCH_TIMEOUT, check=True,
+            )
+            result = json.loads(proc.stdout)
+        except subprocess.TimeoutExpired:
+            raise Fail(f"search exceeded {SEARCH_TIMEOUT} seconds; "
+                       "narrow the path or simplify the expression") from None
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            raise Fail("search worker failed") from None
+        if "error" in result:
+            raise Fail(result["error"])
         self.approvals.append({"tool": "search", "summary": pattern[:200], "decision": "auto"})
-        found = "\n".join(hits) or "(no matches; secret-looking files are not searched)"
+        found = "\n".join(result["hits"]) or "(no matches; secret-looking files are not searched)"
         return untrusted("search results", self.ws.rel(start), found)
 
     def t_run_command(self, command, reason="", timeout=120):
@@ -939,5 +961,18 @@ def main(argv=None):
                       file=sys.stderr)
 
 
+def search_worker():
+    root, start, pattern = json.load(sys.stdin)
+    ws = Workspace(root)
+    try:
+        result = {"hits": ws.search(pattern, ws.resolve(start))}
+    except Fail as err:
+        result = {"error": str(err)}
+    print(json.dumps(result))
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] == ["--search-worker"]:
+        search_worker()
+    else:
+        sys.exit(main())
