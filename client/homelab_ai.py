@@ -85,6 +85,16 @@ def style(text, code, stream=sys.stdout):
     return f"{code}{text}{RESET}" if tty(stream) else text
 
 
+def terminal_text(text, *, multiline=False):
+    """Show untrusted text without letting it control the terminal."""
+    return "".join(
+        '\\\\' if char == '\\'
+        else char if char.isprintable() or (multiline and char == "\n")
+        else repr(char)[1:-1]
+        for char in text
+    )
+
+
 def read_settings():
     conf = {"AI_HOST": "main", "AI_EFFORT": "low", "AI_SSH_KEY": ""}
     try:
@@ -594,13 +604,15 @@ class Agent:
         )
 
     # --- approvals -------------------------------------------------------------
-    def approve(self, name, summary, detail=""):
+    def approve(self, name, summary, *, reason="", diff=""):
         if not self.interactive:
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "declined (not interactive)"})
             return False, "the person is not at the keyboard (one-shot mode); not done"
-        print(style(f"\n⏵ {name}: ", BOLD) + summary)
-        if detail:
-            print(detail)
+        print(style(f"\n⏵ {name}: ", BOLD) + terminal_text(summary))
+        if reason:
+            print(style(f"  why: {terminal_text(reason)}", DIM))
+        if diff:
+            print(terminal_text(diff, multiline=True))
         answer = ask_tty(style("  Allow? [y/N] ", BOLD)).strip().lower()
         if answer in ("y", "yes"):
             self.approvals.append({"tool": name, "summary": summary[:300], "decision": "approved"})
@@ -610,7 +622,7 @@ class Agent:
         return False, "the person declined" + (f": {why}" if why else "")
 
     def note(self, text):
-        print(style(f"· {text}", DIM, sys.stderr), file=sys.stderr)
+        print(style(f"· {terminal_text(text)}", DIM, sys.stderr), file=sys.stderr)
 
     # --- the tools ---------------------------------------------------------------
     def run_tool(self, name, args):
@@ -690,7 +702,7 @@ class Agent:
         return untrusted("search results", self.ws.rel(start), found)
 
     def t_run_command(self, command, reason="", timeout=120):
-        ok, why = self.approve("run_command", command, style(f"  why: {reason}", DIM) if reason else "")
+        ok, why = self.approve("run_command", command, reason=reason)
         if not ok:
             return why
         timeout = min(900, max(1, int(timeout or 120)))
@@ -701,7 +713,7 @@ class Agent:
             return f"the command did not finish in {timeout} s and was stopped"
         output = (proc.stdout + proc.stderr).decode("utf-8", "replace")
         shown = output if len(output) < 2000 else output[:2000] + f"\n[... {len(output) - 2000} more characters]"
-        print(style(shown.rstrip() or "(no output)", DIM))
+        print(style(terminal_text(shown, multiline=True).rstrip() or "(no output)", DIM))
         return untrusted("command output", f"`{command}` (exit code {proc.returncode})", cut(output))
 
     def change_file(self, name, full, new_text, reason):
@@ -714,7 +726,7 @@ class Agent:
                 old_text = f.read()
         diff = "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
                                             f"a/{rel}", f"b/{rel}"))
-        ok, why = self.approve(name, rel + (f"  ({reason})" if reason else ""), cut(diff, 6000) or "(no change)")
+        ok, why = self.approve(name, rel, reason=reason, diff=cut(diff, 6000) or "(no change)")
         if not ok:
             return why
         os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
@@ -737,7 +749,7 @@ class Agent:
 
     def t_fetch_url(self, url, reason=""):
         check_public_url(url)
-        ok, why = self.approve("fetch_url", url, style(f"  why: {reason}", DIM) if reason else "")
+        ok, why = self.approve("fetch_url", url, reason=reason)
         if not ok:
             return why
         opener = public_opener()
@@ -769,7 +781,7 @@ class Agent:
             if kind == "delta":
                 if answer.get("reasoning"):
                     if self.think:
-                        sys.stderr.write(style(answer["reasoning"], DIM, sys.stderr))
+                        sys.stderr.write(style(terminal_text(answer["reasoning"], multiline=True), DIM, sys.stderr))
                         sys.stderr.flush()
                     elif not thinking_shown and tty(sys.stderr):
                         sys.stderr.write(style("thinking…", DIM, sys.stderr))
@@ -782,7 +794,7 @@ class Agent:
                         elif tty(sys.stderr):
                             sys.stderr.write("\r\033[K")
                     started = True
-                    sys.stdout.write(answer["content"])
+                    sys.stdout.write(terminal_text(answer["content"], multiline=True))
                     sys.stdout.flush()
                     text.append(answer["content"])
             elif kind == "error":
@@ -828,8 +840,8 @@ class Agent:
             self.messages.pop()
 
     def loop(self):
-        print(style(f"{self.model} in {self.ws.root}. /clear forgets, /exit or Ctrl-D ends.", DIM, sys.stderr),
-              file=sys.stderr)
+        location = terminal_text(f"{self.model} in {self.ws.root}")
+        print(style(f"{location}. /clear forgets, /exit or Ctrl-D ends.", DIM, sys.stderr), file=sys.stderr)
         while True:
             try:
                 line = input(style("› ", BOLD)).strip()
@@ -850,7 +862,7 @@ class Agent:
                 print(style("\n(stopped)", DIM, sys.stderr), file=sys.stderr)
                 self.forget_last_question()
             except Fail as err:
-                print(f"ai: {err}", file=sys.stderr)
+                print(f"ai: {terminal_text(str(err))}", file=sys.stderr)
                 self.forget_last_question()
 
 
@@ -926,7 +938,7 @@ def main(argv=None):
             raise Fail("a conversation needs a terminal; for piped text use ai -p \"...\"")
         return Agent(gw, model, os.getcwd(), effort, think, True, session).loop()
     except Fail as err:
-        print(f"ai: {err}", file=sys.stderr)
+        print(f"ai: {terminal_text(str(err))}", file=sys.stderr)
         return 1
     finally:
         if holder:

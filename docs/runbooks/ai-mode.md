@@ -93,6 +93,17 @@ it wants:
   Allow? [y/N]
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:009245de92744f85269f9a9ecde145743fe18d78202129074a9a3ca6ce0fcec4 -->
+
+Terminal control characters in model and tool output are shown as text so they
+cannot change what the approval prompt displays. In a command preview, a line
+break appears as `\n` and a literal backslash appears as `\\`. If you approve,
+the original command runs.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 Say no, and you can tell it why. It never reads outside that folder. It asks
 before reading anything that looks like a key or private values, and may not
 change such files. It cannot fetch lab, tailnet or private addresses. With `-p`
