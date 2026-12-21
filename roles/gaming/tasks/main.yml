@@ -66,10 +66,9 @@
       content: |
         # Managed by Ansible (gaming role).
         [Unit]
-        Description=Watch for gaming mode requests
+        Description=Watch for gaming mode requests from the buttons service
 
         [Path]
-        PathExists={{ gaming_request_dir }}/request
         PathExists={{ gaming_api_request_dir }}/request
 
         [Install]
@@ -129,7 +128,8 @@
 - name: Start watching for requests, and the minute timer
   ansible.builtin.systemd_service:
     name: "{{ item }}"
-    state: started
+    # Rebuild the active watches when deploying a changed request unit.
+    state: "{{ 'restarted' if item == 'homelab-gaming-request.path' and gaming_units is changed else 'started' }}"
     enabled: true
     daemon_reload: true
   loop:

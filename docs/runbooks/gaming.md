@@ -18,8 +18,21 @@ afterwards. Why it is built this way: [ADR-0012](../decisions/0012-gaming-mode-o
    * **Stop gaming** on the dashboard;
    * nothing: it stops by itself 15 minutes after the last stream ends.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:31d363f0cd48fc6d6619dfbae028c5f116cbc95f84861e85aba7030237e0846f -->
+
 Stopping resumes the paused research jobs. "PC offline" in Moonlight afterwards
 is expected: Sunshine runs only while gaming mode is on.
+
+The host checks for container stop requests on its minute timer. These stops
+can wait until the next tick. Grafana's buttons use a separate systemd path
+watch, so a malformed entry in the container's request folder cannot disable
+the buttons. The timer does not descend into a nonempty directory in the
+container's request slot; if one is left there, clear the slot with the
+container stopped before using container stop requests again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Controllers work straight away (2026-12-15).** Every controller, from any
 streaming device, reaches the games as one virtual Switch Pro pad (Sunshine's

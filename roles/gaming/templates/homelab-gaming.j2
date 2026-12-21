@@ -5,11 +5,9 @@
 #
 #   homelab-gaming on          pause the Slurm work here, start the games
 #   homelab-gaming off [why]   stop the games, resume the Slurm work
-#   homelab-gaming tick        every minute: stop when idle, retry resumes,
-#                              check resumed jobs, publish metrics
-#   homelab-gaming request     act on the request file ("on" or "off"), written
-#                              by the Start/Stop button, Moonlight's Quit Game
-#                              and the "Stop gaming" entry in the games menu
+#   homelab-gaming tick        every minute: handle container stop requests,
+#                              stop when idle, retry resumes, publish metrics
+#   homelab-gaming request     act on the Start/Stop buttons' request file
 #   homelab-gaming status      print the state
 #
 # Paused jobs are suspended (frozen, nothing lost) unless their name says they
@@ -251,10 +249,41 @@ check_resumed() {
   done < <(awk -F'\t' -v OFS='\t' '$9 == "pending" {print $1, $8, $7, $6}' "$JOBS")
 }
 
+# Poll the container's slot so an invalid entry cannot keep a path unit
+# asserted. Pin the inode before checking its type and never follow its links.
+container_stop_requested() {
+  python3 - "$REQUEST" <<'PY'
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISDIR(mode):
+            os.rmdir(path)  # Empty directories only; never traverse their contents.
+            sys.exit(1)
+        data = b""
+        if stat.S_ISREG(mode):
+            with open(f"/proc/self/fd/{fd}", "rb", buffering=0) as request:
+                data = request.read(16)
+        os.unlink(path)
+    finally:
+        os.close(fd)
+except OSError:
+    sys.exit(1)
+sys.exit(b"".join(data.split()) != b"off")
+PY
+}
+
 do_tick() {
   local t s idle
   t=$(now)
-  if [ -e "$STATE/active" ]; then
+  if container_stop_requested; then
+    do_off "requested"
+  elif [ -e "$STATE/active" ]; then
     if [ -f "$COMPOSE" ] && ! container_running && [ $(( t - $(cat "$STATE/active") )) -gt 120 ]; then
       do_off "the games container stopped"
     else
@@ -276,19 +305,17 @@ do_tick() {
   write_metrics
 }
 
-# Each request file is read and removed; a refusal of one does not stop the other.
+# The buttons service writes a regular file by atomic rename in its private directory.
 do_request() {
-  local f r
-  for f in "$REQUEST" "$API_REQUEST"; do
-    [ -f "$f" ] || continue
-    r=$(head -c 16 "$f" | tr -d '[:space:]')
-    rm -f "$f"
-    case "$r" in
-      on) (do_on) ;;
-      off) do_off "requested" ;;
-      *) log "ignored a request that was neither on nor off" ;;
-    esac
-  done
+  local r
+  [ -f "$API_REQUEST" ] || return 0
+  r=$(head -c 16 "$API_REQUEST" | tr -d '[:space:]')
+  rm -f "$API_REQUEST"
+  case "$r" in
+    on) (do_on) ;;
+    off) do_off "requested" ;;
+    *) log "ignored a request that was neither on nor off" ;;
+  esac
 }
 
 label() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\n'; }
