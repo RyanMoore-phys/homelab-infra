@@ -297,6 +297,22 @@ again with the new size.
 | A research job is marked "affected" | One episode was cut short when it resumed; that seed may not repeat a same-seed run exactly. The log names it |
 | The phone says "jobs still suspended after gaming ended" | The switch could not resume them; it retries every minute. By hand: `sudo homelab-gaming status`, then `sudo scontrol resume <job>` |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f2b9068fec8b81738a05bd41727361ffd24ce34b3690fcb6aa0cd0a82749cab2 -->
+
+For manual recovery of an array task, use its full `<array_job_id>_<task_id>`
+with `scontrol resume`. The base ID can resume the entire array.
+
+The switch records individual array task IDs so it only pauses or requeues tasks
+selected on the gaming node. If Slurm cannot confirm the outcome of a suspend
+attempt, the switch keeps the task in its recovery list and checks again when
+gaming stops. A new session waits until the previous recovery list is clear.
+Before deploying this change, end any active gaming session and verify that
+no tasks from that session are still suspended; older records used numeric IDs.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 Stop everything by hand: `sudo homelab-gaming off`. State: `sudo homelab-gaming
 status`. Logs on the gateway: `/var/log/homelab-gaming.log` (the switch),
 `/var/log/homelab-gaming-control/control.log` (the buttons, refusals included),
