@@ -1,21 +1,25 @@
+# Kept in a file of their own: Ubuntu 26.04 does not read /etc/sysctl.conf when it
+# starts, so what was written there lasted only until the next restart (2026-12-20).
 - name: Forward IPv4 packets between interfaces
   ansible.posix.sysctl:
     name: net.ipv4.ip_forward
     value: "1"
+    sysctl_file: /etc/sysctl.d/60-homelab-router.conf
     sysctl_set: true
     state: present
 
 # On one shared wire a redirect would tell each node to send straight to the
 # home router, around this host's filter; a router should not send them anyway.
+# The cards are named too: `default` only reaches cards that appear after it is
+# written, and one card's "yes" is enough for it to send them.
 - name: Never tell other hosts to route around this one (no ICMP redirects)
   ansible.posix.sysctl:
-    name: "{{ item }}"
+    name: "net.ipv4.conf.{{ item }}.send_redirects"
     value: "0"
+    sysctl_file: /etc/sysctl.d/60-homelab-router.conf
     sysctl_set: true
     state: present
-  loop:
-    - net.ipv4.conf.all.send_redirects
-    - net.ipv4.conf.default.send_redirects
+  loop: "{{ ['all', 'default', lan_if, wan_if] | unique }}"
 
 - name: Drop routed traffic unless a rule allows it
   ansible.builtin.lineinfile:
