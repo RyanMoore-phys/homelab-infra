@@ -417,6 +417,9 @@ Everything below ran on the owner's Mac, in containers without a network. Nothin
 | Exports and key entries | the two checks on 29 made-up entries, and on the real inventories (no machine contacted) | 9 good accepted, 20 bad refused; every real entry passes |
 | The Tailscale port exception | the router role's tasks with a stand-in `ufw` holding two copies of the rule | both removed, nothing else; second run changed=0 |
 | The private-data guard | a test repository with a file named `-s`, accents, a line break in a name, an unreadable file, `/32` | old: "clean (1 files)"; new: all seven reported, the CGNAT block alone accepted |
+| No ICMP redirects | the router role's two tasks in a container with a card that is up, old and new, then systemd's own boot step (`systemd-sysctl`) after resetting the values | old: the card still sends after the apply, and everything is lost at the restart; new: off after the apply, after the restart, and for a card that appears late; second run changed=0 |
+| The "node unavailable" alert | the metric script, old and new, with eight nodes in different states, seven with a kept reason | old: idle and busy nodes counted as unavailable; new: only drained, draining, down and failing ones |
+| AI mode when Slurm is silent | the rendered AI switch, old and new, with Slurm silent at the end, after a pause, during a resume and while waiting | old: the job left frozen in 4 of 4 cases, and the model started beside a running job; new: resumed in 4 of 4, the model waits; a normal pause and resume, a cancelled job, one task of an array and short memory work as before |
 
 ### The gateway's new processor, memory and cooler (2026-12-24)
 

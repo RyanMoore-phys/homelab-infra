@@ -194,6 +194,7 @@ release and apply.
 | `uid … may not use the AI` | the account is not in `ai-clients` (a new group needs a new SSH login) |
 | `cannot reach the AI gateway` | `systemctl status homelab-ai-gateway` on the gateway |
 | `AI mode refused: …` | the reason; `sudo homelab-ai status`; `/var/log/homelab-ai.log` |
+| `AI mode refused: jobs from the last session are still paused (…)` | Slurm has not resumed them yet; it is retried every minute. `sudo homelab-ai status` lists them, `/var/log/homelab-ai.log` says why |
 | Waits for ever | `ai status` lists the jobs it waits for; `ai <model> --now` requeues them |
 | `the log folder on the models' disk is missing` | the temp drive is not mounted: `findmnt /mnt/temp_drive` |
 | `cannot start AI mode: the model server stopped (…) while loading: …` | the server's first error is quoted; the rest is in `journalctl -u homelab-ai-server@<model>`. `ai status` keeps it as the last refusal until the next start |

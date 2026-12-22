@@ -162,7 +162,7 @@ fixed the same day:
 | Finding | Risk | Fix |
 |---|---|---|
 | The gateway's Wi-Fi uplink was gone: the card saw no network at all ("unavailable"). The lab had no way out, so all four machines dropped off Tailscale for about a day | no remote access, no updates, no alerts | the owner wired the lab switch to the home router; the gateway now uses its one Ethernet port for both the lab and the way out, Wi-Fi removed (profiles moved out, radio off) |
-| With the lab switch on the home router, the lab and the house share one wire and one address range: from a house device, NFS, RCON, slurmctld, both backup servers, RomM and the wiki answered | any house device, or the home router, could reach lab services | step 0 (this day): the gateway forwards and masquerades only the three nodes (`router_forward_from`), never toward other house devices, and sends no ICMP redirects, so the nodes cannot be steered to the home router. Step 1 (2026-12-14): the encrypted WireGuard network between the four machines is up (`lab_mesh` role, [ADR-0013](../decisions/0013-the-lab-talks-only-over-its-own-wireguard-network.md)). Open until step 2: moving the lab's services onto it and closing each wired port to everything else |
+| With the lab switch on the home router, the lab and the house share one wire and one address range: from a house device, NFS, RCON, slurmctld, both backup servers, RomM and the wiki answered | any house device, or the home router, could reach lab services | step 0 (this day): the gateway forwards and masquerades only the three nodes (`router_forward_from`), never toward other house devices, and sends no ICMP redirects, so the nodes cannot be steered to the home router (the redirect half did not hold: see [2026-12-21](#2026-12-21-found-by-the-dry-run)). Step 1 (2026-12-14): the encrypted WireGuard network between the four machines is up (`lab_mesh` role, [ADR-0013](../decisions/0013-the-lab-talks-only-over-its-own-wireguard-network.md)). Open until step 2: moving the lab's services onto it and closing each wired port to everything else |
 | The gateway asks the home router to open a port for Tailscale (UPnP / NAT-PMP, "portmap" in its log) | the untrusted router is asked to forward from the internet | open: switch Tailscale's port mapping off on the gateway |
 | Found 2026-12-14: kubelet enabled on skybot, node1 and node2 with no cluster to join (Kubernetes was installed for practice, [ADR-0011](../decisions/0011-no-rsa-in-what-the-lab-trusts.md)): it failed every 10 s for want of its configuration, about 6,600 restarts on each | a root service that starts by itself as soon as a configuration appears; a journal full of noise that hides real failures | stopped and not started at boot (`auto_updates_retired_services`, owner's yes 2026-12-14); the packages stay installed and held |
 | Found 2026-12-14: the gateway's SSD 82 % full (41 GB free); 48 GB of it the raw data of SkyBot's October–November test campaign | a full root disk stops routing, Tailscale and training together | owner's yes 2026-12-14: the data of completed runs moved to the temp drive (`/mnt/temp_drive/archive`), that of dry runs, pilots and a stopped run deleted, with old pre-flight code copies; each run's records stay in place (training repository, ASS-013) |
@@ -197,6 +197,17 @@ Open: any program on the gateway, the games container included, can reach the
 buttons' service on localhost and tie it up with idle connections (only the
 buttons; SSH and the idle stop still work). After the wired ports close
 (ADR-0013), a node can still send straight to a house device.
+
+## 2026-12-21: found by the dry run
+
+The dry run of the fixes above showed two changes on the gateway that were not
+part of them, and the alerts showed a node that was fine as unavailable.
+
+| Finding | Risk | Fix |
+|---|---|---|
+| The gateway was still sending ICMP redirects, about 12,400 in the 25 hours since its last restart. The setting of 2026-12-13 was written to `/etc/sysctl.conf`, which Ubuntu 26.04 does not read when it starts, and as `default`, which does not reach a card that is already up | a machine that follows one sends its traffic straight to the home router, around the gateway's filter. No node did: ufw makes each ignore redirects, and none held a redirected route | the settings have a file of their own in `/etc/sysctl.d`, and name the gateway's cards |
+| Slurm kept node2's drain reason and its time after a reboot that had worked, so the "unavailable for 3 days" alert fired from 2026-12-16 while the node was idle | an alert that is always on hides the next real one | the time counts only while the node is drained, down or failing |
+| AI mode took silence from Slurm for an answer: a paused job was marked gone or resumed, and a new start emptied the list of paused jobs | research stays frozen with nothing left to resume it | as in gaming mode: a job stays on the list until Slurm says it runs, a new start is refused while one is paused, and the model does not start on a guess that no job runs |
 
 ## Traps worth knowing
 
@@ -245,7 +256,8 @@ buttons; SSH and the idle stop still work). After the wired ports close
     unprivileged container could not read its own menu; the image makes its
     files readable (`chmod -R a+rX`).
 20. **Slurm keeps a drain reason after an undrain** if jobs ran during the
-    drain: compare the reason, not only the state, before undoing a drain.
+    drain: compare the reason, not only the state, before undoing a drain. It can
+    keep it after a reboot too: a reason alone does not mean the node is out of use.
 21. **A container's shared memory is 64 MB unless set.** Emulators keep the
     console's memory there: Dolphin died with a bus error on a Wii game until
     the games container got `shm_size: 2g`.
@@ -280,3 +292,8 @@ buttons; SSH and the idle stop still work). After the wired ports close
     start limit (5 starts in 10 seconds) fails the path unit too, and nothing
     starts it again. Two writers must not share one: whoever can flood it takes
     the other's away. Shown with systemd in a test container (2026-12-21).
+27. **A sysctl can be written, read back correctly, and still do nothing.**
+    Ubuntu 26.04 does not read `/etc/sysctl.conf` at boot (`systemd-analyze
+    cat-config sysctl.d` shows what it does read), and `net.ipv4.conf.default.*`
+    only reaches cards that appear afterwards. Use a file in `/etc/sysctl.d`,
+    name the card, and check the card's own value after a restart.
