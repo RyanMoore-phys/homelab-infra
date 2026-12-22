@@ -108,7 +108,22 @@ blocked_jobs() {
 # whole array's (the last task of an array carries the array's own number), and then
 # pausing "674" means every task of it, waiting ones included (2026-12-14).
 running_here() { squeue -h -w "$NODE" -t RUNNING,CONFIGURING,COMPLETING -o '%i|%j|%S' 2>/dev/null; }
-job_state() { squeue -h -j "$1" -o '%T' 2>/dev/null | head -n 1; }
+
+# A job's state, or nothing if Slurm no longer knows it; fails if Slurm does not
+# answer (as in gaming mode's switch). All jobs are listed and the one looked up
+# here, because asking for a job that is gone and asking a controller that is down
+# both end in an error.
+job_state() {
+  local rows
+  rows=$(squeue -a -h -r -t all -o '%i|%A|%T' 2>/dev/null) || return 1
+  awk -F'|' -v id="$1" '$1 == id || $2 == id {print $3; exit}' <<< "$rows"
+}
+
+# The jobs AI mode paused and has not resumed yet.
+paused_jobs() {
+  [ -s "$PAUSED" ] || return 0
+  awk -F'\t' '$3 == "paused" {print $1}' "$PAUSED"
+}
 
 refuse() {
   echo "$1" > "$STATE/refused"
@@ -189,18 +204,18 @@ set_paused() {
 # Pause every job running here (--pause). Then, while the model would not fit,
 # requeue the most recently started paused job.
 pause_here() {
-  local name="$1" id jname start st candidates need
+  local name="$1" id jname start st candidates need jstate
   while IFS='|' read -r id jname start; do
     [ -n "$id" ] || continue
     st=$(date -d "$start" +%s 2>/dev/null || echo 0)
     scontrol suspend "$id" 2>/dev/null
     # The job's state decides, not the exit code: Slurm has reported an error and
     # still paused the task (2026-12-14). A paused job must be recorded, or it
-    # would never be resumed.
-    if [ "$(job_state "$id")" = SUSPENDED ]; then
-      printf '%s\t%s\tpaused\t%s\n' "$id" "$jname" "$st" >> "$PAUSED"; say "paused job $id ($jname)"
-    else
+    # would never be resumed; so it is recorded too if Slurm does not answer.
+    if jstate=$(job_state "$id") && [ "$jstate" != SUSPENDED ]; then
       say "could not pause job $id ($jname); waiting for it instead"
+    else
+      printf '%s\t%s\tpaused\t%s\n' "$id" "$jname" "$st" >> "$PAUSED"; say "paused job $id ($jname)"
     fi
   done < <(running_here)
   need=$(need_mb "$name")
@@ -208,6 +223,7 @@ pause_here() {
   candidates=$(awk -F'\t' '$3 == "paused" {print $4, $1}' "$PAUSED" 2>/dev/null | sort -rn | cut -d' ' -f2)
   for id in $candidates; do
     [ "$(avail_mb)" -ge "$need" ] && break
+    [ "$(job_state "$id")" = SUSPENDED ] || continue
     say "memory short for $name: $(avail_mb) MB free, about $need MB needed; requeuing the newest paused job"
     if requeue_job "$id"; then set_paused "$id" requeued; say "requeued job $id (it starts again later)"; sleep 5; fi
   done
@@ -215,19 +231,20 @@ pause_here() {
 
 # Resume the jobs this session paused (also retried every minute until done).
 resume_paused() {
-  [ -s "$PAUSED" ] || return 0
   local id jstate
   while read -r id; do
-    jstate=$(job_state "$id")
+    if ! jstate=$(job_state "$id"); then
+      log "Slurm did not answer about job $id; will retry"; continue
+    fi
     case "$jstate" in
       SUSPENDED)
         scontrol resume "$id" 2>/dev/null
-        if [ "$(job_state "$id")" != SUSPENDED ]; then set_paused "$id" resumed; say "resumed job $id"
+        if jstate=$(job_state "$id") && [ "$jstate" != SUSPENDED ]; then set_paused "$id" resumed; say "resumed job $id"
         else log "could not resume job $id; will retry"; fi ;;
       "") set_paused "$id" gone; log "job $id is gone; nothing to resume" ;;
       *) set_paused "$id" resumed; log "job $id is $jstate; not paused any more" ;;
     esac
-  done < <(awk -F'\t' '$3 == "paused" {print $1}' "$PAUSED")
+  done < <(paused_jobs)
 }
 
 # Open terminal sessions renew a file each in $HOLDS about every minute.
@@ -287,8 +304,10 @@ still_free() {
 # Start the server once no job is running here (paused ones do not count).
 start_if_ready() {
   [ -e "$STATE/active" ] && [ "$(phase)" = waiting ] || return 0
-  local name need
-  [ "$(running_here | wc -l)" -eq 0 ] || return 0
+  local name need jobs
+  # No answer is not "no jobs": the minute tick asks again.
+  jobs=$(running_here) || { log "Slurm did not answer; not starting the model yet"; return 0; }
+  [ -z "$jobs" ] || return 0
   name=$(model)
   if ! verify_model "$name"; then start_failed "${VERIFY_WHY:-the model files did not check out}"; return 1; fi
   # The GPU's memory-sharing device appears on first use; make sure it exists.
@@ -306,6 +325,9 @@ start_if_ready() {
 refuse_if_busy() {
   local why; why=$(busy_reason)
   [ -z "$why" ] || refuse "$why"
+  # Starting clears the list of paused jobs; one still on it would stay frozen.
+  why=$(paused_jobs | paste -sd' ' -)
+  [ -z "$why" ] || refuse "jobs from the last session are still paused ($why); resuming them is retried every minute"
 }
 
 do_on() {
