@@ -20,8 +20,9 @@ research jobs through Slurm. Requirements from the owner:
    finds suspended or requeued.
 2. It drains the gateway in Slurm and suspends its running jobs. Jobs that
    measure time (`gpubench`) are requeued instead. Suspended jobs keep their
-   memory (the cluster gives jobs no swap), so while too little is free the
-   most recently started one is requeued.
+   memory (the cluster gives jobs no swap), and what they hold on the graphics
+   card, so while too little of either is free the most recently started one is
+   requeued: for the card's memory, only a job that holds some (2026-12-24).
 3. It starts the display (Xorg, on the host) and the games container.
 4. It stops on any of: "Stop gaming" in the games menu, quitting the menu,
    Moonlight's Quit Game, the Stop button, or 15 minutes without a stream. It
