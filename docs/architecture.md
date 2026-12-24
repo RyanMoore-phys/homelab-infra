@@ -123,7 +123,7 @@ not by these roles.
 
 One Slurm partition spans four machines. node1 and node2 are identical 4-CPU
 compute nodes; node0 is also the storage server and the scheduler; the
-gateway adds 12 CPUs and the GPU.
+gateway adds 32 CPUs, 38 GB of memory and the GPU.
 
 ### Storage
 
@@ -156,7 +156,7 @@ flowchart TB
     d0["<b>node0</b> · slurmd<br/>4 CPUs"]
     d1["<b>node1</b> · slurmd<br/>4 CPUs"]
     d2["<b>node2</b> · slurmd<br/>4 CPUs"]
-    dg["<b>gateway</b> · slurmd<br/>12 CPUs · GPU rtx5050 × 1<br/>2 GB held back · firewall: controller only"]
+    dg["<b>gateway</b> · slurmd<br/>32 CPUs · GPU rtx5050 × 1<br/>2 GB held back · firewall: controller only"]
     peer["<b>node ↔ node among node0-2</b><br/>step fan-out 6818 · srun 60001-60100 · MPI<br/>lab trust · the gateway is not included"]
 
     ctld <-->|"6817 / 6818"| d0
@@ -188,7 +188,10 @@ flowchart TB
 * **The gateway** ([ADR-0007](decisions/0007-gateway-joins-slurm.md),
   [runbook](runbooks/add-gateway-to-slurm.md)) is uncapped apart from
   `MemSpecLimit=2048` (2 GB kept for routing) and offers its GPU as a GRES
-  (`srun --gres=gpu:1`). Its firewall admits Slurm traffic **from the
+  (`srun --gres=gpu:1`). Jobs that share the GPU ask for part of its memory
+  instead (`--gres=vram:3000`, in MB, out of 7,600), and Slurm starts only as
+  many as fit. It is a count, not a fence: Slurm does not stop a job that uses
+  more than it asked for. Its firewall admits Slurm traffic **from the
   controller only**, so single-node jobs and steps launched on node0 run there,
   while a multi-node step started on node1, node2 or the gateway, or MPI
   spanning the gateway, is blocked. It also runs work outside Slurm; drain it

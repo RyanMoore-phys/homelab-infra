@@ -31,7 +31,7 @@ flowchart TB
         isp["ISP router<br/>no port forwards · UPnP off"]
         personal["Personal devices"]
     end
-    gw["<b>gateway</b><br/>router · firewall · NAT · DNS<br/>Tailscale subnet router · blocks lab → home<br/>alerts to the phone (ntfy)<br/>Slurm node · 12 CPUs · GPU"]
+    gw["<b>gateway</b><br/>router · firewall · NAT · DNS<br/>Tailscale subnet router · blocks lab → home<br/>alerts to the phone (ntfy)<br/>Slurm node · 32 CPUs · GPU"]
     subgraph LAB[" "]
         sw{{"<b>Lab network · trusted</b><br/>Ethernet switch"}}
         n0["<b>node0</b><br/>NFS server · Slurm controller"]

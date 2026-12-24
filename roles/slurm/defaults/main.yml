@@ -28,7 +28,9 @@ slurm_partition:
 # services; needs ConstrainRAMSpace, set below) and slurm_gres (e.g. "gpu:rtx5050:1")
 # with slurm_gres_conf (lines of that node's gres.conf, e.g.
 # ["Name=gpu Type=rtx5050 File=/dev/nvidia0"]). A node without them is unchanged.
-# Cluster-wide: slurm_gres_types (e.g. "gpu") once any node has a GRES.
+# A GPU's memory can be shared out by count, in MB: slurm_gres "...,vram:7600" and
+# the line "Name=vram Count=7600 Flags=CountOnly". Slurm counts it, it does not enforce it.
+# Cluster-wide: slurm_gres_types (e.g. "gpu,vram") once any node has a GRES.
 # slurm_partition.max_mem_per_node: a per-job memory cap on every node; leave
 # it empty to cap a job only by its node's RealMemory (minus MemSpecLimit).
 slurm_cgroup:

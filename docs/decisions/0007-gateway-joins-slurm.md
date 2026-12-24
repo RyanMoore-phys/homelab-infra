@@ -47,6 +47,15 @@ the gateway were killed by the kernel's OOM killer when too much ran at once.
 * The CI deploy reads its own copy of the inventory on the runner host: update
   it after the inventory change, or a deploy would remove the gateway again.
 
+## Update, 2026-12-24: new processor and memory
+The gateway now has 32 threads and 40 GB, so its node is `CPUs=32`,
+`RealMemory=38000` (a little below the 38,996 MB the kernel reports);
+`MemSpecLimit` stays 2048. Its 8 GB GPU is now what runs out first, so its
+memory is a countable resource, `vram:7600` (MB, a little below the 7,797 MB
+jobs can use). Several jobs can share the card, and Slurm holds back the one
+that would not fit. Slurm only counts: a job that uses more than it asked for
+is not stopped, so requests come from measured peaks.
+
 ## Rejected
 * **Capping the gateway at 4 CPUs / 6 GB** (proposed first): protects that
   workload but wastes most of the machine; the owner chose no cap.

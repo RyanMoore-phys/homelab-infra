@@ -18,6 +18,9 @@
   Before a large GPU or real-time job that is NOT a Slurm job, drain it:
   `scontrol update nodename=gateway state=drain reason="gpu stage"`; `state=resume` after.
 * A GPU job asks for it: `srun --gres=gpu:1 ...` (`sinfo -o "%N %G"` shows it).
+* Jobs that share the GPU ask for its memory instead, in MB: `--gres=vram:3000`.
+  Measure a job's real peak first; Slurm counts the requests, it does not
+  enforce them.
 * Jobs per machine are on the project dashboard, with a System selector for
   every node:
   [slurm-dashboard.md](slurm-dashboard.md).

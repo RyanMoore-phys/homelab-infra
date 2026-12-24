@@ -2,8 +2,8 @@
 
 Decision: [ADR-0007](../decisions/0007-gateway-joins-slurm.md). The inventory
 (`inventory/hosts.yml`, private) already carries the change: `gateway` in
-`slurm_nodes` with 12 CPUs, `RealMemory=15000`, `MemSpecLimit=2048` and its GPU
-as `gpu:rtx5050:1`; no cluster-wide per-job memory cap; one firewall rule on
+`slurm_nodes` with 32 CPUs, `RealMemory=38000`, `MemSpecLimit=2048` and its GPU
+as `gpu:rtx5050:1,vram:7600` (12 CPUs and 15000 until 2026-12-24); no cluster-wide per-job memory cap; one firewall rule on
 `gateway` (6818/tcp from the controller only); `gateway` added to the `/srv/openmc`
 export. Values in angle brackets are in that inventory, never here.
 
@@ -77,7 +77,7 @@ reconfigure`, after which the controller knows `gateway`. Until then `gateway`'s
 slurmd is refused by the controller; that is expected and clears itself
 (`ReturnToService=1`). Running jobs are not affected.
 **Check:** `ssh <login>@node0 'sinfo -N -o "%N %T %c %m %G"'` lists
-`gateway idle 12 15000 gpu:rtx5050:1` (if it says `down`, run
+`gateway idle 32 38000 gpu:rtx5050:1,vram:7600` (if it says `down`, run
 `ssh <login>@node0 'scontrol update nodename=gateway state=resume'`).
 
 Permanent alternative (later, optional): store each machine's sudo password in

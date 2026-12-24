@@ -34,7 +34,7 @@ and 30 days of root logins) and the GitHub API.
 | Claim | Found | Now |
 |---|---|---|
 | Packet path through the gateway | jump order, `ts-input`, `ts-forward`, NAT match the diagram | unchanged |
-| Slurm: four nodes, gateway 12 CPUs + GPU, 2 GB held back, cgroup v2, no swap | matches `scontrol` | unchanged |
+| Slurm: four nodes, gateway 12 CPUs + GPU, 2 GB held back, cgroup v2, no swap | matches `scontrol` | 32 CPUs, 38 GB and `vram:7600` since 2026-12-24 (last section) |
 | Prometheus: five targets every 10 s | 4 node exporters + GPU exporter, all up | unchanged |
 | Grafana requires a login | `401` without one; sign-up off | unchanged |
 | Deploy needs the owner's approval | environment `homelab`: required reviewers, branch policy | unchanged |
@@ -400,3 +400,20 @@ Fixes: the 7B is served from the SSD (`ssd: true`, copied by root, 0644). The sw
 | Readable by the server | `runuser -u llm -- test -r` on every model file, and on the 7B's old path as a control | all three files readable (0644, root); the old path not readable, so the check tells them apart |
 | Nothing left | a second dry run | changed=0 |
 | A real start | `ai deepseek-r1-7b` | pending (the owner; it pauses research jobs) |
+
+### The gateway's new processor, memory and cooler (2026-12-24)
+
+Owner: a 16-core processor (32 threads), a 32 GB module beside the old 8 GB one, and a new cooler; "update slurm for tasks in the future as well as on the homelab-infra repo". Only the Slurm role was applied. The whole playbook's dry run also showed changes that are not part of this and were left alone: network settings of the `lab_mesh` and `router` roles, and the games display's GPU address (the card moved from PCI 1 to PCI 6), which was applied afterwards by itself (owner's yes).
+
+| Control | Test | Result |
+|---|---|---|
+| Cooling | every thread at full load for 150 s, a stop at 90 °C | 59 °C at most, all cores at 4.1 GHz (the old cooler reached the 95 °C limit) |
+| Sums are right | the same matrix product on every thread, compared bit for bit | 167,240 products, 0 wrong |
+| Memory is right | about 32 GB in use for 120 s, half of it written and read back with changing patterns (the modules have no error correction) | 142 rounds, 0 wrong; no hardware errors in the kernel log |
+| Applied | the Slurm role alone, after a dry run that changed only the node line, `GresTypes` and `gres.conf` | 0 failed; a second dry run changed=0 |
+| Size | `sinfo -N -o "%N %T %c %m %G"` | gateway `idle 32 38000 gpu:rtx5050:1,vram:7600` |
+| A job gets it all | `srun -c 32 --mem=35000`, touching 30 GB | 32 CPUs, 30 GB touched |
+| The GPU's memory is shared out | three jobs of `vram:3000` | two run, the third waits (`Resources`) |
+| Too much is refused | a job of `vram:9000` | "Requested node configuration is not available" |
+| Games display finds the card | the gaming play alone, after a dry run that changed only `BusID`; compared with `nvidia-smi` | changed=1, nothing restarted; both say PCI 6:0:0 |
+| A game on the TV | a real start of gaming mode | pending (the owner; it pauses research jobs) |
