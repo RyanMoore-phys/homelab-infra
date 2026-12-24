@@ -29,6 +29,10 @@ gaming_memory_needed_mb: 3072
 # Raise it if a game stutters or stops with the card full, or with its resolution.
 gaming_gpu_memory_needed_mb: 512
 
+# When jobs are left running beside a game ("Start, runs keep going"), they are
+# paused if less than this is free on the card, so that neither runs out.
+gaming_gpu_memory_floor_mb: 150
+
 # Gaming stops by itself when no stream has been encoded for this long. This is
 # also how long there is to connect after pressing Start.
 gaming_idle_minutes: 15

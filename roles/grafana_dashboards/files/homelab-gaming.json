@@ -6,7 +6,7 @@
   ],
   "editable": true,
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "time": {
     "from": "now-6h",
     "to": "now"
@@ -477,18 +477,329 @@
       }
     },
     {
+      "id": 17,
+      "type": "stat",
+      "title": "Research runs",
+      "description": "Whether the research jobs on main go on while you play.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "max(homelab_gaming_keeping) + 2 * max(homelab_gaming_active)",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "As usual",
+                  "color": "text",
+                  "index": 0
+                },
+                "2": {
+                  "text": "Paused",
+                  "color": "orange",
+                  "index": 1
+                },
+                "3": {
+                  "text": "Keep going",
+                  "color": "green",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 15,
+      "type": "volkovlabs-form-panel",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 3
+      },
+      "description": "The games start, and the research jobs running on main go on beside them, slower. No new job starts meanwhile. If the jobs and a game do not fit in memory together, the jobs are paused as with Start gaming, and the answer says why. If the game stutters, press Pause runs now.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "targets": [],
+      "options": {
+        "layout": {
+          "variant": "none",
+          "padding": 0,
+          "sections": []
+        },
+        "buttonGroup": {
+          "orientation": "center",
+          "size": "lg"
+        },
+        "submit": {
+          "variant": "custom",
+          "backgroundColor": "#5794F2",
+          "foregroundColor": "#FFFFFF",
+          "icon": "play",
+          "text": "Start, runs keep going"
+        },
+        "reset": {
+          "variant": "hidden",
+          "text": "Reset",
+          "icon": "process",
+          "backgroundColor": "purple",
+          "foregroundColor": "yellow"
+        },
+        "saveDefault": {
+          "variant": "hidden",
+          "text": "Save default",
+          "icon": "save"
+        },
+        "initial": {
+          "method": "-",
+          "code": "",
+          "contentType": "application/json",
+          "highlight": false,
+          "highlightColor": "red"
+        },
+        "update": {
+          "method": "POST",
+          "url": "__CONTROL_URL__/gaming/start-keep",
+          "header": [
+            {
+              "name": "X-Gaming-Token",
+              "value": "__CONTROL_TOKEN__"
+            }
+          ],
+          "contentType": "application/json",
+          "payloadMode": "all",
+          "confirm": true,
+          "code": "const r = context.panel.response;\nif (r && r.ok) {\n  r.json().then((j) => context.grafana.notifySuccess(['Gaming', j.message || 'Done.']))\n    .catch(() => context.grafana.notifySuccess(['Gaming', 'Done.']));\n} else if (r) {\n  r.json().then((j) => context.grafana.notifyError(['Gaming', j.error || ('HTTP ' + r.status)]))\n    .catch(() => context.grafana.notifyError(['Gaming', 'HTTP ' + r.status]));\n} else {\n  context.grafana.notifyError(['Gaming', 'The gaming switch on main did not answer. Nothing was changed.']);\n}"
+        },
+        "updateEnabled": "auto",
+        "confirmModal": {
+          "title": "Start gaming beside the runs?",
+          "body": "The games start, and the research jobs running on main go on beside them, slower. No new job starts meanwhile. If the jobs and a game do not fit in memory together, the jobs are paused as with Start gaming, and the answer says why. If the game stutters, press Pause runs now.",
+          "confirm": "Yes, start",
+          "cancel": "Cancel",
+          "columns": {
+            "include": [],
+            "name": "Label",
+            "oldValue": "Old Value",
+            "newValue": "New Value"
+          },
+          "elementDisplayMode": "modified"
+        },
+        "elements": [],
+        "sync": false
+      }
+    },
+    {
+      "id": 16,
+      "type": "volkovlabs-form-panel",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 3
+      },
+      "description": "Pauses the research jobs that were left running beside the game. The game goes on, and the jobs resume when gaming stops.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "targets": [],
+      "options": {
+        "layout": {
+          "variant": "none",
+          "padding": 0,
+          "sections": []
+        },
+        "buttonGroup": {
+          "orientation": "center",
+          "size": "lg"
+        },
+        "submit": {
+          "variant": "custom",
+          "backgroundColor": "#FF9830",
+          "foregroundColor": "#FFFFFF",
+          "icon": "pause",
+          "text": "Pause runs now"
+        },
+        "reset": {
+          "variant": "hidden",
+          "text": "Reset",
+          "icon": "process",
+          "backgroundColor": "purple",
+          "foregroundColor": "yellow"
+        },
+        "saveDefault": {
+          "variant": "hidden",
+          "text": "Save default",
+          "icon": "save"
+        },
+        "initial": {
+          "method": "-",
+          "code": "",
+          "contentType": "application/json",
+          "highlight": false,
+          "highlightColor": "red"
+        },
+        "update": {
+          "method": "POST",
+          "url": "__CONTROL_URL__/gaming/pause",
+          "header": [
+            {
+              "name": "X-Gaming-Token",
+              "value": "__CONTROL_TOKEN__"
+            }
+          ],
+          "contentType": "application/json",
+          "payloadMode": "all",
+          "confirm": true,
+          "code": "const r = context.panel.response;\nif (r && r.ok) {\n  r.json().then((j) => context.grafana.notifySuccess(['Gaming', j.message || 'Done.']))\n    .catch(() => context.grafana.notifySuccess(['Gaming', 'Done.']));\n} else if (r) {\n  r.json().then((j) => context.grafana.notifyError(['Gaming', j.error || ('HTTP ' + r.status)]))\n    .catch(() => context.grafana.notifyError(['Gaming', 'HTTP ' + r.status]));\n} else {\n  context.grafana.notifyError(['Gaming', 'The gaming switch on main did not answer. Nothing was changed.']);\n}"
+        },
+        "updateEnabled": "auto",
+        "confirmModal": {
+          "title": "Pause the runs?",
+          "body": "Pauses the research jobs that were left running beside the game. The game goes on, and the jobs resume when gaming stops.",
+          "confirm": "Yes, pause them",
+          "cancel": "Cancel",
+          "columns": {
+            "include": [],
+            "name": "Label",
+            "oldValue": "Old Value",
+            "newValue": "New Value"
+          },
+          "elementDisplayMode": "modified"
+        },
+        "elements": [],
+        "sync": false
+      }
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "Why runs asked to keep going were paused",
+      "description": "In the latest session. Empty when nothing was paused after Start, runs keep going.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "rack-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "rack-prometheus"
+          },
+          "expr": "homelab_gaming_keep_refusal_info",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false,
+          "reducer": [
+            "sum"
+          ],
+          "fields": ""
+        }
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "includeByName": {
+              "reason": true
+            },
+            "indexByName": {
+              "reason": 0
+            },
+            "renameByName": {}
+          }
+        }
+      ]
+    },
+    {
       "id": 7,
       "type": "text",
       "title": "How to play",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 7,
         "w": 8,
         "h": 10
       },
       "options": {
         "mode": "markdown",
-        "content": "### Play\n1. Press **Start gaming**. It answers within about a minute.\n2. In Moonlight: **main**, then **Games**.\n3. To stop: **Stop gaming** in the games menu, **Quit Game** in Moonlight, or **Stop gaming** here. Forgot? It stops by itself 15 minutes after the last stream.\n\n### Add games\n[RomM, the game library](__ROMM_URL__): upload a game under its console.\n\n### Controls\nGames menu: **A** chooses, **B** goes back, **Menu** opens the settings.\nLeave the stream only: hold **Menu + View + LB + RB** on a controller, or press **Ctrl+Option+Shift+Q** on a Mac.\n",
+        "content": "### Play\n1. Press **Start gaming** (research pauses) or **Start, runs keep going** (research goes on, slower). It answers within about a minute.\n2. In Moonlight: **main**, then **Games**.\n3. To stop: **Stop gaming** in the games menu, **Quit Game** in Moonlight, or **Stop gaming** here. Forgot? It stops by itself 15 minutes after the last stream.\n\n### Add games\n[RomM, the game library](__ROMM_URL__): upload a game under its console.\n\n### Controls\nGames menu: **A** chooses, **B** goes back, **Menu** opens the settings.\nLeave the stream only: hold **Menu + View + LB + RB** on a controller, or press **Ctrl+Option+Shift+Q** on a Mac.\n",
         "code": {
           "language": "plaintext",
           "showLineNumbers": false,
@@ -507,7 +818,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 4,
+        "y": 7,
         "w": 10,
         "h": 3
       },
@@ -566,7 +877,7 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 4,
+        "y": 7,
         "w": 6,
         "h": 3
       },
@@ -638,7 +949,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 7,
+        "y": 10,
         "w": 16,
         "h": 7
       },
@@ -705,7 +1016,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 17,
         "w": 8,
         "h": 7
       },
@@ -766,7 +1077,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 14,
+        "y": 17,
         "w": 8,
         "h": 7
       },
@@ -844,7 +1155,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 14,
+        "y": 17,
         "w": 8,
         "h": 7
       },
@@ -905,7 +1216,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 24,
         "w": 24,
         "h": 6
       },

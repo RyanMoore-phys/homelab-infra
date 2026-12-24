@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gaming mode's Start and Stop buttons (ADR-0012).
+"""Gaming mode's buttons (ADR-0012).
 
 Managed by Ansible (gaming role). Runs as its own unprivileged user and listens
 on this machine only; `tailscale serve` publishes it to the tailnet over HTTPS.
@@ -7,7 +7,7 @@ on this machine only; `tailscale serve` publishes it to the tailnet over HTTPS.
 A request must carry the token (compared in constant time) and, when it comes
 from a browser, one of the Grafana page's own origins (its HTTPS tailnet address
 and its lab address: the same Grafana, two ways in). The service can do one thing:
-write "on" or "off" into its request file. A root unit on this machine
+write one of the four words below into its request file. A root unit on this machine
 (homelab-gaming) decides and acts, refusing for instance while a research
 campaign stage runs. The service then reads gaming mode's metrics to tell the
 person who pressed the button what happened.
@@ -23,10 +23,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ACTIONS = {"start": "on", "stop": "off"}
+# "start-keep" leaves the running research jobs running; "pause" pauses them later.
+ACTIONS = {"start": "on", "start-keep": "keep", "pause": "pause", "stop": "off"}
+STARTS = ("start", "start-keep")
 MIN_INTERVAL_S = 10
 WAIT_S = 120
 REFUSAL = 'homelab_gaming_refusal_info{reason="'
+KEEP_REFUSAL = 'homelab_gaming_keep_refusal_info{reason="'
 
 
 def load_env(path):
@@ -55,10 +58,10 @@ def read_metrics(path):
     return out
 
 
-def refusal_reason(metrics):
+def refusal_reason(metrics, prefix=REFUSAL):
     for series in metrics:
-        if series.startswith(REFUSAL):
-            return series[len(REFUSAL):-2].replace('\\"', '"').replace("\\\\", "\\")
+        if series.startswith(prefix):
+            return series[len(prefix):-2].replace('\\"', '"').replace("\\\\", "\\")
     return "see /var/log/homelab-gaming.log on the gaming machine"
 
 
@@ -79,8 +82,10 @@ class Control:
             f.write(json.dumps(fields) + "\n")
 
     def act(self, action):
-        """Ask for gaming mode on or off, then wait for the outcome in the metrics."""
+        """Ask the gaming switch for one thing, then wait for the outcome in the metrics."""
         asked = time.time()
+        if action == "pause" and read_metrics(self.metrics_file).get("homelab_gaming_keeping") != "1":
+            return 409, {"ok": False, "error": "No running jobs to pause: gaming is off, or they are paused already."}
         tmp = self.request_file + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(ACTIONS[action] + "\n")
@@ -91,11 +96,17 @@ class Control:
                 continue  # not picked up yet
             metrics = read_metrics(self.metrics_file)
             refused_at = float(metrics.get("homelab_gaming_last_refusal_timestamp_seconds", "0") or 0)
-            active = metrics.get("homelab_gaming_active")
-            if action == "start" and refused_at >= asked - 1:
+            active, keeping = metrics.get("homelab_gaming_active"), metrics.get("homelab_gaming_keeping")
+            if action in STARTS and refused_at >= asked - 1:
                 return 409, {"ok": False, "error": "Not started: " + refusal_reason(metrics)}
-            if action == "start" and active == "1":
-                return 200, {"ok": True, "message": "Gaming is on. In Moonlight: main, then Games."}
+            if action in STARTS and active == "1":
+                how = ""
+                if action == "start-keep":
+                    how = " The research jobs keep running." if keeping == "1" else (
+                        " The research jobs were paused after all: " + refusal_reason(metrics, KEEP_REFUSAL) + ".")
+                return 200, {"ok": True, "message": "Gaming is on. In Moonlight: main, then Games." + how}
+            if action == "pause" and keeping == "0":
+                return 200, {"ok": True, "message": "The research jobs are paused. The game goes on."}
             if action == "stop" and active == "0":
                 return 200, {"ok": True, "message": "Gaming stopped. Paused research jobs are resuming."}
         return 202, {"ok": True, "message": "Still working on it; this page shows the result in a minute."}
