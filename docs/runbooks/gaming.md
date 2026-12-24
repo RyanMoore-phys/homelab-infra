@@ -306,6 +306,9 @@ again with the new size.
 | The phone says "jobs still suspended after gaming ended" | The switch could not resume them; it retries every minute. By hand: `sudo homelab-gaming status`, then `sudo scontrol resume <job>` with the number exactly as shown: `675_3` is one task, `675` alone is its whole array |
 | "Refused: jobs from the last session are still paused" | Gaming mode does not start until they are resumed, because starting clears the list of paused jobs. The row above says how to resume them by hand; within a minute the switch sees it and Start works |
 
+The dashboard is applied by itself with `--tags dashboards` on the monitoring
+host, the switch and the buttons with `--tags gaming` on the gateway.
+
 Stop everything by hand: `sudo homelab-gaming off`. State: `sudo homelab-gaming
 status`. Logs on the gateway: `/var/log/homelab-gaming.log` (the switch),
 `/var/log/homelab-gaming-control/control.log` (the buttons, refusals included),
