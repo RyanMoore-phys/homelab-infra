@@ -93,4 +93,5 @@
   roles:
     - prometheus_targets
     - alerting
-    - grafana_dashboards
+    - role: grafana_dashboards
+      tags: [dashboards]
