@@ -23,6 +23,11 @@ gaming_compose_project: homelab-gaming
 # running; raise it if a game is killed for memory.
 gaming_memory_needed_mb: 3072
 
+# The same for the graphics card's memory: a suspended job keeps what it holds
+# there. Streaming a game took 350 to 510 MB in every session of December 2026;
+# this is twice that. Raise it with the games' resolution.
+gaming_gpu_memory_needed_mb: 1024
+
 # Gaming stops by itself when no stream has been encoded for this long. This is
 # also how long there is to connect after pressing Start.
 gaming_idle_minutes: 15

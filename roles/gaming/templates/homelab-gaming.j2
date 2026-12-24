@@ -16,10 +16,10 @@
 #   homelab-gaming status      print the state
 #
 # Paused jobs are suspended (frozen, nothing lost) unless their name says they
-# measure time; those are requeued. If memory is still short, the most recently
-# started suspended job is requeued too. Every job it touches is logged, and
-# after a job resumes its run.log is checked for the warning a frozen env step
-# leaves, so an affected seed is known.
+# measure time; those are requeued. If memory or graphics memory is still short,
+# the most recently started suspended job is requeued too. Every job it touches is
+# logged, and after a job resumes its run.log is checked for the warning a frozen
+# env step leaves, so an affected seed is known.
 set -u
 
 NODE="{{ gaming_slurm_node }}"
@@ -33,8 +33,9 @@ LOG="{{ gaming_log }}"
 TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
 COMPOSE="{{ gaming_compose_file }}"
 PROJECT="{{ gaming_compose_project }}"
-# The three overrides exist for tests only.
+# The four overrides exist for tests only.
 NEED_MB=${HOMELAB_GAMING_NEED_MB:-{{ gaming_memory_needed_mb }}}
+NEED_GPU_MB=${HOMELAB_GAMING_NEED_GPU_MB:-{{ gaming_gpu_memory_needed_mb }}}
 IDLE_S=${HOMELAB_GAMING_IDLE_S:-$(( {{ gaming_idle_minutes }} * 60 ))}
 CHECK_AFTER_S=${HOMELAB_GAMING_CHECK_AFTER_S:-$(( {{ gaming_check_after_minutes }} * 60 ))}
 REQUEUE_NAMES=({% for n in gaming_requeue_job_names %}'{{ n }}' {% endfor %})
@@ -56,6 +57,23 @@ JOBS="$STATE/jobs.tsv"
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 now() { date +%s; }
 avail_mb() { awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo; }
+# Graphics memory free, or nothing if the card does not say.
+gpu_free_mb() {
+  nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null \
+    | awk 'NR == 1 && $1 ~ /^[0-9]+$/ {print $1}'
+}
+# Which of the two the games have too little of; nothing when there is enough.
+# A card that does not say is not called short: a requeue costs a job its progress.
+short_of() {
+  local gpu
+  if [ "$(avail_mb)" -lt "$NEED_MB" ]; then echo "memory"; return; fi
+  gpu=$(gpu_free_mb)
+  if [ -n "$gpu" ] && [ "$gpu" -lt "$NEED_GPU_MB" ]; then echo "graphics memory"; fi
+}
+memory_line() {
+  local gpu; gpu=$(gpu_free_mb)
+  echo "memory free: $(avail_mb) MB (games need $NEED_MB MB); graphics memory free: ${gpu:-unknown} MB (games need $NEED_GPU_MB MB)"
+}
 encoder_sessions() {
   nvidia-smi --query-gpu=encoder.stats.sessionCount --format=csv,noheader,nounits 2>/dev/null \
     | awk '{s += $1} END {print s + 0}'
@@ -69,10 +87,17 @@ set_field() {
   mv "$tmp" "$JOBS"
 }
 
+job_pids() { scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ {print $1}'; }
+
+# Whether one of a job's processes computes on the GPU, and so holds memory there.
+holds_gpu() {
+  job_pids "$1" | grep -qxF -f <(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)
+}
+
 # The open files named $PERTURB_LOG of a job's processes, comma-separated, or -.
 job_logs() {
   local pid fd f out=""
-  for pid in $(scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ {print $1}'); do
+  for pid in $(job_pids "$1"); do
     for fd in /proc/"$pid"/fd/*; do
       f=$(readlink "$fd" 2>/dev/null) || continue
       case "$f" in
@@ -173,6 +198,19 @@ job_state() {
   awk -F'|' -v id="$1" '$1 == id || $2 == id {print $3; exit}' <<< "$rows"
 }
 
+# Wait for a requeued job to end here: until then its memory counts as taken, and
+# the next job would be requeued for nothing. Slurm kills what is left of a job
+# after 30 s, so this gives up after 45.
+wait_requeued() {
+  local jstate
+  sleep 5
+  for _ in $(seq 20); do
+    jstate=$(job_state "$1") && [ "$jstate" != COMPLETING ] && return 0
+    sleep 2
+  done
+  log "requeued job $1 has not ended yet"
+}
+
 # The jobs suspended by gaming mode and not resumed yet.
 waiting_jobs() {
   [ -s "$JOBS" ] || return 0
@@ -207,7 +245,9 @@ undrain() {
 }
 
 do_on() {
-  local t id number name start st logs base nstate blocked candidates jstate
+  local t id number name start st logs base nstate blocked candidates jstate short
+  local -a ending=()
+  local -A on_gpu=()
   [ -e "$STATE/active" ] && refuse "gaming mode is already on"
   # Starting clears the list of paused jobs; one still on it would stay frozen.
   blocked=$(waiting_jobs | paste -sd' ' -)
@@ -236,9 +276,11 @@ do_on() {
     st=$(date -d "$start" +%s 2>/dev/null || echo 0)
     logs=$(job_logs "$number"); base=$(count_warnings "$logs")
     if in_list "$name" "${REQUEUE_NAMES[@]}"; then
-      requeue_job "$id" && printf '%s\t%s\trequeued\t%s\t%s\t0\t%s\t%s\tn/a\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
+      requeue_job "$id" && ending+=("$id") \
+        && printf '%s\t%s\trequeued\t%s\t%s\t0\t%s\t%s\tn/a\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
       continue
     fi
+    if holds_gpu "$number"; then on_gpu[$id]=1; fi
     scontrol suspend "$id"
     # The job's state decides, not the exit code: Slurm has reported an error and
     # still paused the task (2026-12-14). If Slurm does not answer, the job is
@@ -250,15 +292,20 @@ do_on() {
     log "suspended $id ($name; logs: $logs)"
   done < <(squeue -h -r -w "$NODE" -t RUNNING -o '%i|%A|%j|%S' 2>/dev/null)
 
-  # Suspended jobs keep their memory: requeue the newest first until enough is free.
+  # Suspended jobs keep their memory, on the GPU too: requeue the newest first until
+  # the games have enough of both. For graphics memory, only a job that holds some.
+  for id in ${ending[@]+"${ending[@]}"}; do wait_requeued "$id"; done
   candidates=$(awk -F'\t' '$3 == "suspended" {print $4, $1}' "$JOBS" | sort -rn | cut -d' ' -f2)
   for id in $candidates; do
-    [ "$(avail_mb)" -ge "$NEED_MB" ] && break
+    short=$(short_of)
+    [ -n "$short" ] || break
+    [ "$short" = "memory" ] || [ -n "${on_gpu[$id]:-}" ] || continue
     [ "$(job_state "$id")" = SUSPENDED ] || continue
-    log "memory short: $(avail_mb) MB free, $NEED_MB MB needed"
-    if requeue_job "$id"; then set_field "$id" 3 requeued; set_field "$id" 9 n/a; sleep 5; fi
+    log "too little $short; $(memory_line)"
+    if requeue_job "$id"; then set_field "$id" 3 requeued; set_field "$id" 9 n/a; wait_requeued "$id"; fi
   done
-  [ "$(avail_mb)" -ge "$NEED_MB" ] || log "memory still short: $(avail_mb) MB free, $NEED_MB MB needed; starting anyway"
+  short=$(short_of)
+  [ -z "$short" ] || log "still too little $short; $(memory_line); starting anyway"
 
   if [ -f "$COMPOSE" ]; then
     # The GPU's device list follows driver updates; the display comes first.
@@ -419,7 +466,7 @@ do_status() {
   if [ -e "$STATE/active" ]; then echo "gaming mode: on since $(date -d "@$(cat "$STATE/active")" '+%F %T')"
   else echo "gaming mode: off"; fi
   [ -s "$STATE/refused" ] && echo "last refusal: $(cat "$STATE/refused")"
-  echo "memory free: $(avail_mb) MB (games need $NEED_MB MB); streams: $(encoder_sessions)"
+  echo "$(memory_line); streams: $(encoder_sessions)"
   if [ -s "$JOBS" ]; then
     echo "jobs paused in the latest session (id, name, action, resumed, check):"
     awk -F'\t' '{printf "  %s  %s  %s  %s  %s\n", $1, $2, $3, ($6 > 0 ? "resumed" : "not resumed"), $9}' "$JOBS"
