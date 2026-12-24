@@ -10,6 +10,10 @@ afterwards. Why it is built this way: [ADR-0012](../decisions/0012-gaming-mode-o
    the monitoring host's own (`http://<monitoring host>:3000`). It is one
    Grafana. Start answers within a minute; if it refuses, it says why (a
    research campaign stage or campaign job is running on the gateway).
+   **Start, runs keep going** does the same without pausing the running research
+   jobs, if they and a game fit in memory together; if not, it pauses them and
+   says why. Both are slower meanwhile. **Pause runs now** pauses them later,
+   for instance when the game stutters; the game goes on.
 2. In Moonlight: **the gateway**, then **Games**. The games menu (ES-DE) opens.
 3. Stop with any of:
    * **Stop gaming** in the games menu (under "Settings and help");
@@ -294,6 +298,8 @@ again with the new size.
 | Moonlight: error 503, "Failed to initialize video capture/encoding" | The display had no screen to capture. It always has one now: a fixed 1920x1080 60 Hz monitor on the first HDMI port (`gaming_display_port`), plugged in or not; a real monitor goes on that port. If it comes back: `/var/log/homelab-gaming-Xorg.log` should say "Virtual screen size determined to be 1920 x 1080" |
 | "First play of ..." and a progress bar before a Wii or GameCube game | It is being copied to the gateway's SSD, once ([loading times](#loading-times-and-stutter)); later launches start at once |
 | The game also stutters on the gateway's own monitor | Not the stream: see [loading times and stutter](#loading-times-and-stutter) |
+| The game stutters after "Start, runs keep going" | The runs and the game share the card, which cannot give the game priority: press **Pause runs now** |
+| "Start, runs keep going" paused the runs after all | The answer and the dashboard say why. "Uses more graphics memory than it asked Slurm for": that job's `--gres=vram:N` is missing or too low, so its use cannot be counted. "The graphics card was almost full": it was paused while you played, before either ran out (`gaming_gpu_memory_floor_mb`) |
 | A research job is marked "affected" | One episode was cut short when it resumed; that seed may not repeat a same-seed run exactly. The log names it |
 | A research job started over after gaming | It was requeued, because memory or graphics memory was short with every job paused; the log says which ("too little graphics memory") and how much was free. The games ask for `gaming_memory_needed_mb` and `gaming_gpu_memory_needed_mb` (streaming takes about 0.5 GB of the card); the newest job goes first |
 | Stop gaming or Quit Game takes up to a minute instead of a few seconds | The container's watcher has stopped, which takes a flood of odd requests: `systemctl status homelab-gaming-container-request.path` on the gateway, and look for "ignored a request from the games container" in the switch's log. The next start of gaming mode turns it on again; treat it as a sign that something in the container misbehaves |

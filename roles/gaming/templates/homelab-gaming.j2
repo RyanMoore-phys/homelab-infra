@@ -3,12 +3,14 @@
 # Gaming mode: lend this machine's GPU to the games container, and give it back
 # to Slurm when play ends.
 #
-#   homelab-gaming on          pause the Slurm work here, start the games
+#   homelab-gaming on [keep]   pause the Slurm work here, start the games; with
+#                              "keep", leave it running if a game fits beside it
+#   homelab-gaming pause       pause the work that "keep" left running
 #   homelab-gaming off [why]   stop the games, resume the Slurm work
 #   homelab-gaming tick        every minute: stop when idle, retry resumes,
 #                              check resumed jobs, publish metrics
-#   homelab-gaming request     act on the Start/Stop buttons' request file ("on"
-#                              or "off")
+#   homelab-gaming request     act on the buttons' request file ("on", "keep",
+#                              "pause" or "off")
 #   homelab-gaming container-request
 #                              act on the games container's request file, written
 #                              by Moonlight's Quit Game and "Stop gaming" in the
@@ -20,6 +22,9 @@
 # the most recently started suspended job is requeued too. Every job it touches is
 # logged, and after a job resumes its run.log is checked for the warning a frozen
 # env step leaves, so an affected seed is known.
+#
+# With "keep" no new job starts, and the running ones go on, slower, if what they
+# asked Slurm for and a game fit together. If the card still fills up, they are paused.
 set -u
 
 NODE="{{ gaming_slurm_node }}"
@@ -33,9 +38,10 @@ LOG="{{ gaming_log }}"
 TEXTFILE_DIR="{{ node_exporter_textfile_dir }}"
 COMPOSE="{{ gaming_compose_file }}"
 PROJECT="{{ gaming_compose_project }}"
-# The four overrides exist for tests only.
+# The five overrides exist for tests only.
 NEED_MB=${HOMELAB_GAMING_NEED_MB:-{{ gaming_memory_needed_mb }}}
 NEED_GPU_MB=${HOMELAB_GAMING_NEED_GPU_MB:-{{ gaming_gpu_memory_needed_mb }}}
+FLOOR_GPU_MB=${HOMELAB_GAMING_FLOOR_GPU_MB:-{{ gaming_gpu_memory_floor_mb }}}
 IDLE_S=${HOMELAB_GAMING_IDLE_S:-$(( {{ gaming_idle_minutes }} * 60 ))}
 CHECK_AFTER_S=${HOMELAB_GAMING_CHECK_AFTER_S:-$(( {{ gaming_check_after_minutes }} * 60 ))}
 REQUEUE_NAMES=({% for n in gaming_requeue_job_names %}'{{ n }}' {% endfor %})
@@ -53,6 +59,8 @@ DISPLAY_UNIT=homelab-gaming-display.service
 # One line per job paused in the current session, tab-separated:
 # id name action start_s paused_s resumed_s baseline logs check
 JOBS="$STATE/jobs.tsv"
+# Exists while a session leaves the running jobs running.
+KEEP="$STATE/keeping"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 now() { date +%s; }
@@ -89,9 +97,18 @@ set_field() {
 
 job_pids() { scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ {print $1}'; }
 
-# Whether one of a job's processes computes on the GPU, and so holds memory there.
-holds_gpu() {
-  job_pids "$1" | grep -qxF -f <(nvidia-smi --query-compute-apps=pid --format=csv,noheader 2>/dev/null)
+# The graphics memory a job's processes hold, in MB. An amount the card does not
+# give counts as more than any job asks for.
+job_gpu_mb() {
+  awk -F', *' 'NR == FNR {job[$1]; next} $1 in job {s += ($2 ~ /^[0-9]+$/ ? $2 : 999999)} END {print s + 0}' \
+    <(job_pids "$1") <(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits 2>/dev/null)
+}
+
+# The machine's memory a job's processes hold, in MB.
+job_mem_mb() {
+  local pid
+  for pid in $(job_pids "$1"); do cat "/proc/$pid/smaps_rollup" 2>/dev/null; done \
+    | awk '/^Pss:/ {s += $2} END {print int(s / 1024)}'
 }
 
 # The open files named $PERTURB_LOG of a job's processes, comma-separated, or -.
@@ -244,32 +261,13 @@ undrain() {
   else log "could not undrain $NODE; will retry"; fi
 }
 
-do_on() {
-  local t id number name start st logs base nstate blocked candidates jstate short
+# Suspend the jobs running here, and requeue the ones that measure time ("timed":
+# only those). Fills on_gpu with the jobs that hold graphics memory.
+declare -A on_gpu=()
+pause_jobs() {
+  local t id number name start st logs base jstate
   local -a ending=()
-  local -A on_gpu=()
-  [ -e "$STATE/active" ] && refuse "gaming mode is already on"
-  # Starting clears the list of paused jobs; one still on it would stay frozen.
-  blocked=$(waiting_jobs | paste -sd' ' -)
-  [ -n "$blocked" ] && refuse "jobs from the last session are still paused ($blocked); resuming them is retried every minute"
-  exec 8> "$GPU_LOCK"
-  flock -w 60 8 || refuse "AI mode is starting or stopping; try again in a minute"
-  [ -e "$AI_ACTIVE" ] && refuse "AI mode is on (homelab-ai off ends it)"
-  blocked=$(campaign_busy) && refuse "$blocked"
-  blocked=$(blocked_jobs | paste -sd' ' -)
-  [ -n "$blocked" ] && refuse "a research campaign job runs on $NODE: $blocked"
-  rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since"
-  t=$(now); echo "$t" > "$STATE/active"; : > "$JOBS"
-  flock -u 8
-  log "on"
-
-  nstate=$(sinfo -h -N -n "$NODE" -o '%T' 2>/dev/null | head -n 1)
-  case "$nstate" in
-    *drain*) log "$NODE was already $nstate; its drain is left alone" ;;
-    *) scontrol update nodename="$NODE" state=drain reason="$DRAIN_REASON" \
-         && touch "$STATE/drained" && log "drained $NODE" ;;
-  esac
-
+  t=$(now)
   while IFS='|' read -r id number name start; do
     [ -n "$id" ] || continue
     if ! [[ "$id" =~ ^[0-9]+(_[0-9]+)?$ ]]; then log "left $id ($name) running: not a job number this script knows"; continue; fi
@@ -280,7 +278,8 @@ do_on() {
         && printf '%s\t%s\trequeued\t%s\t%s\t0\t%s\t%s\tn/a\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
       continue
     fi
-    if holds_gpu "$number"; then on_gpu[$id]=1; fi
+    [ "${1:-all}" = all ] || continue
+    if [ "$(job_gpu_mb "$number")" -gt 0 ]; then on_gpu[$id]=1; fi
     scontrol suspend "$id"
     # The job's state decides, not the exit code: Slurm has reported an error and
     # still paused the task (2026-12-14). If Slurm does not answer, the job is
@@ -291,10 +290,13 @@ do_on() {
     printf '%s\t%s\tsuspended\t%s\t%s\t0\t%s\t%s\tpending\n' "$id" "$name" "$st" "$t" "$base" "$logs" >> "$JOBS"
     log "suspended $id ($name; logs: $logs)"
   done < <(squeue -h -r -w "$NODE" -t RUNNING -o '%i|%A|%j|%S' 2>/dev/null)
+  for id in ${ending[@]+"${ending[@]}"}; do wait_requeued "$id"; done
+}
 
+make_room() {
+  local id candidates short
   # Suspended jobs keep their memory, on the GPU too: requeue the newest first until
   # the games have enough of both. For graphics memory, only a job that holds some.
-  for id in ${ending[@]+"${ending[@]}"}; do wait_requeued "$id"; done
   candidates=$(awk -F'\t' '$3 == "suspended" {print $4, $1}' "$JOBS" | sort -rn | cut -d' ' -f2)
   for id in $candidates; do
     short=$(short_of)
@@ -306,6 +308,84 @@ do_on() {
   done
   short=$(short_of)
   [ -z "$short" ] || log "still too little $short; $(memory_line); starting anyway"
+}
+
+# Why the running jobs cannot go on beside a game; fails if they can. A running job
+# can still grow, up to what it asked Slurm for: that growth and the game must fit,
+# in memory and on the card. Slurm does not hold a job to its graphics memory, so one
+# that already uses more than it asked for (or asked for none) could take any amount.
+keep_problem() {
+  local rows id number gres used asked free grow=0 mem_used=0 mem_asked
+  free=$(gpu_free_mb)
+  [ -n "$free" ] || { echo "the graphics card does not say how much memory is free"; return 0; }
+  rows=$(squeue -h -r -w "$NODE" -t RUNNING -o '%i|%A|%b' 2>/dev/null) || { echo "Slurm does not answer"; return 0; }
+  mem_asked=$(scontrol show node "$NODE" 2>/dev/null | grep -oP 'AllocMem=\K[0-9]+') || { echo "Slurm does not answer"; return 0; }
+  while IFS='|' read -r id number gres; do
+    [ -n "$id" ] || continue
+    used=$(job_gpu_mb "$number"); asked=0
+    if [[ "$gres" =~ vram:([0-9]+)(,|$) ]]; then asked=${BASH_REMATCH[1]}; fi
+    [ "$used" -le "$asked" ] || { echo "job $id uses more graphics memory than it asked Slurm for"; return 0; }
+    grow=$(( grow + asked - used ))
+    mem_used=$(( mem_used + $(job_mem_mb "$number") ))
+  done <<< "$rows"
+  if [ $(( free - grow )) -lt "$NEED_GPU_MB" ]; then
+    echo "too little graphics memory: $free MB free, the jobs may take $grow MB more, a game needs $NEED_GPU_MB MB"; return 0
+  fi
+  grow=$(( mem_asked > mem_used ? mem_asked - mem_used : 0 ))
+  if [ $(( $(avail_mb) - grow )) -lt "$NEED_MB" ]; then
+    echo "too little memory: $(avail_mb) MB free, the jobs may take $grow MB more, a game needs $NEED_MB MB"; return 0
+  fi
+  return 1
+}
+
+# Pause the jobs that were left running, without ending the game.
+do_pause() {
+  if [ ! -e "$STATE/active" ] || [ ! -e "$KEEP" ]; then log "no running jobs to pause: gaming mode is off, or paused them already"; return 0; fi
+  rm -f "$KEEP"
+  echo "$1" > "$STATE/keep_refused"
+  log "pausing the jobs ($1)"
+  pause_jobs
+  write_metrics
+}
+
+do_on() {
+  local how="${1:-pause}" t nstate blocked why
+  [ -e "$STATE/active" ] && refuse "gaming mode is already on"
+  # Starting clears the list of paused jobs; one still on it would stay frozen.
+  blocked=$(waiting_jobs | paste -sd' ' -)
+  [ -n "$blocked" ] && refuse "jobs from the last session are still paused ($blocked); resuming them is retried every minute"
+  exec 8> "$GPU_LOCK"
+  flock -w 60 8 || refuse "AI mode is starting or stopping; try again in a minute"
+  [ -e "$AI_ACTIVE" ] && refuse "AI mode is on (homelab-ai off ends it)"
+  blocked=$(campaign_busy) && refuse "$blocked"
+  blocked=$(blocked_jobs | paste -sd' ' -)
+  [ -n "$blocked" ] && refuse "a research campaign job runs on $NODE: $blocked"
+  if [ "$how" = keep ] && ! squeue -h -w "$NODE" > /dev/null 2>&1; then
+    refuse "Slurm does not answer, so it is not known whether the running jobs and a game fit together"
+  fi
+  rm -f "$STATE/refused" "$STATE/refused_at" "$STATE/idle_since" "$KEEP" "$STATE/keep_refused"
+  t=$(now); echo "$t" > "$STATE/active"; : > "$JOBS"
+  flock -u 8
+  log "on ($how)"
+
+  nstate=$(sinfo -h -N -n "$NODE" -o '%T' 2>/dev/null | head -n 1)
+  case "$nstate" in
+    *drain*) log "$NODE was already $nstate; its drain is left alone" ;;
+    *) scontrol update nodename="$NODE" state=drain reason="$DRAIN_REASON" \
+         && touch "$STATE/drained" && log "drained $NODE" ;;
+  esac
+
+  if [ "$how" = keep ]; then
+    pause_jobs timed
+    if why=$(keep_problem); then
+      echo "$why" > "$STATE/keep_refused"; log "the jobs are paused after all: $why"
+      pause_jobs; make_room
+    else
+      touch "$KEEP"; log "the jobs keep running; $(memory_line)"
+    fi
+  else
+    pause_jobs; make_room
+  fi
 
   if [ -f "$COMPOSE" ]; then
     # The GPU's device list follows driver updates; the display comes first.
@@ -336,7 +416,7 @@ do_off() {
   resume_pending
   undrain
   if [ -e "$STATE/active" ]; then log "off ($why)"; fi
-  rm -f "$STATE/active" "$STATE/idle_since"
+  rm -f "$STATE/active" "$STATE/idle_since" "$KEEP"
   write_metrics
 }
 
@@ -358,7 +438,7 @@ check_resumed() {
 }
 
 do_tick() {
-  local t s idle
+  local t s idle free
   # In case the container's own watcher is not running (see its unit).
   do_container_request
   t=$(now)
@@ -366,6 +446,10 @@ do_tick() {
     if [ -f "$COMPOSE" ] && ! container_running && [ $(( t - $(cat "$STATE/active") )) -gt 120 ]; then
       do_off "the games container stopped"
     else
+      if [ -e "$KEEP" ]; then
+        free=$(gpu_free_mb)
+        if [ -n "$free" ] && [ "$free" -lt "$FLOOR_GPU_MB" ]; then do_pause "the graphics card was almost full: $free MB free"; fi
+      fi
       s=$(encoder_sessions)
       if [ "$s" -gt 0 ]; then rm -f "$STATE/idle_since"
       else
@@ -391,8 +475,10 @@ do_request() {
   case "$word" in
     "") ;;
     on) (do_on) ;;
+    keep) (do_on keep) ;;
+    pause) do_pause "asked for with the button" ;;
     off) do_off "requested" ;;
-    *) log "ignored a button request that was neither on nor off" ;;
+    *) log "ignored a button request that is not on, keep, pause or off" ;;
   esac
 }
 
@@ -423,6 +509,14 @@ write_metrics() {
     echo "# HELP homelab_gaming_since_timestamp_seconds When gaming mode started (0: off)."
     echo "# TYPE homelab_gaming_since_timestamp_seconds gauge"
     echo "homelab_gaming_since_timestamp_seconds $since"
+    echo "# HELP homelab_gaming_keeping 1 while the running jobs go on beside the games."
+    echo "# TYPE homelab_gaming_keeping gauge"
+    echo "homelab_gaming_keeping $([ -e "$KEEP" ] && echo 1 || echo 0)"
+    if [ -s "$STATE/keep_refused" ]; then
+      echo "# HELP homelab_gaming_keep_refusal_info Why the latest session paused the jobs it was asked to leave running."
+      echo "# TYPE homelab_gaming_keep_refusal_info gauge"
+      printf 'homelab_gaming_keep_refusal_info{reason="%s"} 1\n' "$(label "$(cat "$STATE/keep_refused")")"
+    fi
     echo "# HELP homelab_gaming_jobs_waiting_resume Slurm jobs gaming mode suspended and has not resumed yet."
     echo "# TYPE homelab_gaming_jobs_waiting_resume gauge"
     echo "homelab_gaming_jobs_waiting_resume $waiting"
@@ -465,6 +559,8 @@ write_metrics() {
 do_status() {
   if [ -e "$STATE/active" ]; then echo "gaming mode: on since $(date -d "@$(cat "$STATE/active")" '+%F %T')"
   else echo "gaming mode: off"; fi
+  [ -e "$KEEP" ] && echo "the running jobs keep running beside the games"
+  [ -s "$STATE/keep_refused" ] && echo "why the latest session paused jobs it was asked to keep: $(cat "$STATE/keep_refused")"
   [ -s "$STATE/refused" ] && echo "last refusal: $(cat "$STATE/refused")"
   echo "$(memory_line); streams: $(encoder_sessions)"
   if [ -s "$JOBS" ]; then
@@ -476,13 +572,15 @@ do_status() {
 mkdir -p "$STATE"
 case "${1:-}" in
   status) do_status; exit 0 ;;
-  on|off|tick|request|container-request) ;;
-  *) echo "usage: homelab-gaming on|off [why]|tick|request|container-request|status" >&2; exit 2 ;;
+  on) case "${2:-pause}" in pause|keep) ;; *) echo "usage: homelab-gaming on [keep]" >&2; exit 2 ;; esac ;;
+  pause|off|tick|request|container-request) ;;
+  *) echo "usage: homelab-gaming on [keep]|pause|off [why]|tick|request|container-request|status" >&2; exit 2 ;;
 esac
 exec 9> /run/lock/homelab-gaming.lock
 flock -w 300 9 || { log "busy: another run held the lock for 5 minutes"; exit 1; }
 case "$1" in
-  on) do_on ;;
+  on) do_on "${2:-pause}" ;;
+  pause) do_pause "asked for" ;;
   off) do_off "${2:-requested}" ;;
   tick) do_tick ;;
   request) do_request ;;

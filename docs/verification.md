@@ -473,3 +473,21 @@ Owner's yes, on the gateway and skybot, with three research jobs running on the 
 | Gaming starts on the new hardware | the display and the container by hand beside the running jobs, without the switch, for under a minute | screen 1920x1080; the stream server ready with H.264, HEVC and AV1; the games menu loaded; uid 1500, not privileged; 216 MB of the card; its log's errors are those of the working sessions of 15 December |
 | Research undisturbed | the jobs' state and processor time before, during and after | running all the time, none paused or requeued |
 | A game on the TV, with jobs paused by the switch | a real start | pending (the owner) |
+
+### Built: runs that keep going beside a game (2026-12-24)
+
+Tested in containers against a stand-in for Slurm and the graphics card; not yet applied.
+
+| Control | Test | Result |
+|---|---|---|
+| Runs that fit | three jobs asking for 6.6 GB of the card and using 4.3 GB | all go on; the node drained; undrained at the end |
+| Runs that could outgrow the card | two jobs asking for 3.7 GB and using 2 GB | paused, with the reason; resumed at the end |
+| A job that cannot be counted | no `vram` request, a whole-GPU request, or more in use than asked for | all paused, with the job's number |
+| Too little memory in the machine; the card silent | jobs allowed more than is free; `nvidia-smi` failing | paused, with the reason |
+| Slurm silent | `squeue` failing | not started, nothing touched |
+| Jobs that measure time | `gpubench` beside a learning job | `gpubench` requeued, the other goes on |
+| Pausing later | "Pause runs now"; and the card down to 142 MB while playing | all paused, gaming stays on, resumed at the end |
+| The games container cannot use it | "keep" and "pause" in the container's own request file | ignored; "off" still works |
+| The buttons | the real service: a wrong token, an unknown word, start, pause, pause again, stop | 401, 404, done, done, "no running jobs to pause", done |
+| Plain Start unchanged | old and new switch in eight situations (room, card short, memory short, silent card, campaign job, no jobs) | same jobs paused, requeued, resumed and logged |
+| A real game beside real runs | ten minutes on the TV | pending (the owner) |
