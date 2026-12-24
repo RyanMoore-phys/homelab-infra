@@ -476,7 +476,7 @@ Owner's yes, on the gateway and skybot, with three research jobs running on the 
 
 ### Built: runs that keep going beside a game (2026-12-24)
 
-Tested in containers against a stand-in for Slurm and the graphics card; not yet applied.
+Tested in containers against a stand-in for Slurm and the graphics card, then applied the same day.
 
 | Control | Test | Result |
 |---|---|---|
@@ -490,4 +490,8 @@ Tested in containers against a stand-in for Slurm and the graphics card; not yet
 | The games container cannot use it | "keep" and "pause" in the container's own request file | ignored; "off" still works |
 | The buttons | the real service: a wrong token, an unknown word, start, pause, pause again, stop | 401, 404, done, done, "no running jobs to pause", done |
 | Plain Start unchanged | old and new switch in eight situations (room, card short, memory short, silent card, campaign job, no jobs) | same jobs paused, requeued, resumed and logged |
+| Applied (owner's yes) | `--tags gaming` on the gateway, then `--tags dashboards` on node1 | the switch, the buttons' service (restarted) and the dashboard; 0 failed; a second dry run changed=0 on both |
+| Research undisturbed by the apply | the card's load and memory over it | 100 % busy and the same 4282 MB throughout |
+| The live buttons' service, over HTTPS | a wrong token; "pause" while gaming is off | 401; 409 with the reason |
+| Left out on purpose | the full dry run on node1 also showed ADR-0013 step 2b's `ip_nonlocal_bind` | not applied; it waits for that step |
 | A real game beside real runs | ten minutes on the TV | pending (the owner) |
