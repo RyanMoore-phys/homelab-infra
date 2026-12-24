@@ -437,3 +437,21 @@ Owner: a 16-core processor (32 threads), a 32 GB module beside the old 8 GB one,
 | Too much is refused | a job of `vram:9000` | "Requested node configuration is not available" |
 | Games display finds the card | the gaming play alone, after a dry run that changed only `BusID`; compared with `nvidia-smi` | changed=1, nothing restarted; both say PCI 6:0:0 |
 | A game on the TV | a real start of gaming mode | pending (the owner; it pauses research jobs) |
+
+### Gaming mode and the graphics card's memory (2026-12-24), before any apply
+
+Pausing a job frees none of the graphics memory it holds, and gaming mode looked at the machine's memory only. The card's
+readings in Prometheus: 350 to 510 MB while streaming in the sessions of 2 to 15 December; research jobs at 7.6 of 8 GB at
+the fullest moment of the last day, 5.5 GB as the median of two. The rendered switch, old and new, against a stand-in
+Slurm and card in containers without a network. Nothing has been applied to the gateway yet.
+
+| Control | Test | Result |
+|---|---|---|
+| Enough free | two jobs paused, 3.6 GB free | nothing requeued |
+| Card nearly full | a 3.7 GB job, a newer 3.8 GB job and a CPU job, the newest; 641 MB free | old: starts with 641 MB; new: the newer GPU job requeued, the other two paused and resumed |
+| A job that takes 14 to 16 s to end | the newest of three, and a `gpubench` requeued by name | one requeued; without the wait, a second was lost each time |
+| Array tasks | task 3 of array 675 on the gateway, task 1 on node1 | only the gateway's task requeued |
+| The card or Slurm silent | `nvidia-smi` failing; Slurm silent from the start, and after a requeue | no further job requeued; the paused ones resumed |
+| The card filled by something else | 551 MB free, only a CPU job paused | the job kept; logged, and started anyway |
+| The machine's own memory short | as before the change | same jobs requeued, old and new |
+| On the gateway | a start with GPU jobs running; `nvidia-smi`'s processes matched to Slurm's | pending |
