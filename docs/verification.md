@@ -401,10 +401,11 @@ Fixes: the 7B is served from the SSD (`ssd: true`, copied by root, 0644). The sw
 | Nothing left | a second dry run | changed=0 |
 | A real start | `ai deepseek-r1-7b` | pending (the owner; it pauses research jobs) |
 
-### Fixes from an outside review (2026-12-21), before any apply
+### Fixes from an outside review (2026-12-21)
 
 CodeRabbit's pull requests, checked and taken in a smaller form ([hardening log](security/hardening-log.md#2026-12-21-an-outside-review)).
-Everything below ran on the owner's Mac, in containers without a network. Nothing has been applied to a machine yet.
+Everything below ran on the owner's Mac, in containers without a network, before any apply; the apply is
+[further down](#applied-the-outside-reviews-fixes-and-the-graphics-memory-check-2026-12-24).
 
 | Control | Test | Result |
 |---|---|---|
@@ -438,12 +439,12 @@ Owner: a 16-core processor (32 threads), a 32 GB module beside the old 8 GB one,
 | Games display finds the card | the gaming play alone, after a dry run that changed only `BusID`; compared with `nvidia-smi` | changed=1, nothing restarted; both say PCI 6:0:0 |
 | A game on the TV | a real start of gaming mode | pending (the owner; it pauses research jobs) |
 
-### Gaming mode and the graphics card's memory (2026-12-24), before any apply
+### Gaming mode and the graphics card's memory (2026-12-24)
 
 Pausing a job frees none of the graphics memory it holds, and gaming mode looked at the machine's memory only. The card's
 readings in Prometheus: 350 to 510 MB while streaming in the sessions of 2 to 15 December; research jobs at 7.6 of 8 GB at
 the fullest moment of the last day, 5.5 GB as the median of two. The rendered switch, old and new, against a stand-in
-Slurm and card in containers without a network. Nothing has been applied to the gateway yet.
+Slurm and card in containers without a network. The first rows ran with a limit of 1 GB; the owner then set it to 0.5 GB.
 
 | Control | Test | Result |
 |---|---|---|
@@ -454,4 +455,21 @@ Slurm and card in containers without a network. Nothing has been applied to the 
 | The card or Slurm silent | `nvidia-smi` failing; Slurm silent from the start, and after a requeue | no further job requeued; the paused ones resumed |
 | The card filled by something else | 551 MB free, only a CPU job paused | the job kept; logged, and started anyway |
 | The machine's own memory short | as before the change | same jobs requeued, old and new |
-| On the gateway | a start with GPU jobs running; `nvidia-smi`'s processes matched to Slurm's | pending |
+| The limit of 0.5 GB | 2244, 641, 512, 511 and 196 MB free with two GPU jobs and a CPU job paused | nothing requeued down to 512; below it, the newest GPU job alone; the others resumed |
+
+### Applied: the outside review's fixes and the graphics-memory check (2026-12-24)
+
+Owner's yes, on the gateway and skybot, with three research jobs running on the gateway throughout.
+
+| Control | Test | Result |
+|---|---|---|
+| Applied | the whole playbook on both, after a dry run | gateway changed=12, skybot changed=2, 0 failed |
+| Nothing left | a second dry run | changed=0 on both |
+| No ICMP redirects | `sysctl` on every card of the gateway | 0 on `all`, `default` and both cards (one yes would be enough to send them) |
+| The Tailscale port exceptions | `ufw status` | both gone; node1 and node2 still reach the internet through the gateway |
+| The "node unavailable" metric | Slurm's metric file on skybot | 0 for all four machines |
+| Services | `systemctl` on the gateway and skybot | gaming watchers, timer, buttons' service and AI gateway active; no failed units |
+| The check sees real jobs | `nvidia-smi`'s processes against `scontrol listpids` | all three running jobs recognised as holding graphics memory |
+| Gaming starts on the new hardware | the display and the container by hand beside the running jobs, without the switch, for under a minute | screen 1920x1080; the stream server ready with H.264, HEVC and AV1; the games menu loaded; uid 1500, not privileged; 216 MB of the card; its log's errors are those of the working sessions of 15 December |
+| Research undisturbed | the jobs' state and processor time before, during and after | running all the time, none paused or requeued |
+| A game on the TV, with jobs paused by the switch | a real start | pending (the owner) |

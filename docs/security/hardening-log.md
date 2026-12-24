@@ -196,7 +196,8 @@ taken, most in a smaller form, and the rest closed or left for later.
 Open: any program on the gateway, the games container included, can reach the
 buttons' service on localhost and tie it up with idle connections (only the
 buttons; SSH and the idle stop still work). After the wired ports close
-(ADR-0013), a node can still send straight to a house device.
+(ADR-0013), a node can still send straight to a house device. Pull requests 15 and
+28 proposed fixes for the two; each is to be redone in a simpler form.
 
 ## 2026-12-21: found by the dry run
 
