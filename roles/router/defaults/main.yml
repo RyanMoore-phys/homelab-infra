@@ -25,7 +25,7 @@ router_tailscale_serve: []
 # visitor. Only this host's root (tailscaled) may connect to them from here
 # (templates/homelab-guard.nft.j2).
 #   router_published_only:
-#     - {address: "{{ hostvars['node1'].lab_ip }}", port: 8090}   # RomM
+#     - {address: "{{ hostvars['node1'].mesh_ip }}", port: 8090}   # RomM
 router_published_only: []
 
 # The port dnsmasq answers the lab's name lookups on. The lab port by default;

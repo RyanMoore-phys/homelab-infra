@@ -1,6 +1,29 @@
 ---
 # RomM and its database, in their own compose project. Secrets are made here,
 # on this machine, and never leave it except inside the encrypted backups.
+# Signing in by itself is only safe with two guards: the lab machines' addresses
+# are refused, and nothing but tailscale serve can reach RomM from the gateway.
+- name: Read the rules the gateway has loaded for RomM
+  ansible.builtin.command: nft list table ip homelab_guard
+  delegate_to: "{{ groups['router'][0] }}"
+  register: romm_guard
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: romm_signin_users | length > 0
+
+# In check mode the gateway's new rules are not loaded yet, so only the list is checked.
+- name: Refuse to sign anyone in without them
+  ansible.builtin.assert:
+    that:
+      - romm_signin_refused | length > 0
+      - ansible_check_mode or romm_guard.stdout.count('ip daddr ' ~ romm_bind ~ ' tcp dport ' ~ romm_port ~ ' ') == 2
+    fail_msg: >-
+      romm_signin_users needs romm_signin_refused (the lab machines' tailnet
+      addresses), and RomM's address and port in the gateway's
+      router_published_only, applied there first.
+  when: romm_signin_users | length > 0
+
 - name: Make RomM's folders
   ansible.builtin.file:
     path: "{{ item.path }}"
@@ -31,7 +54,8 @@
   no_log: true
   when: not (ansible_check_mode and romm_dirs is changed)
 
-# The password of the account the owner's devices are signed in with.
+# The password of the account the owner's devices are signed in with. To change
+# it: delete the file and apply (--tags library).
 - name: Make the sign-in account's password (once, on this machine)
   ansible.builtin.shell:
     cmd: |
@@ -43,6 +67,7 @@
     creates: "{{ romm_dir }}/signin/authorization.conf"
     executable: /bin/bash
   no_log: true
+  register: romm_signin_password
   when: romm_signin_users | length > 0 and not (ansible_check_mode and romm_dirs is changed)
 
 # The owner fills this in by hand on this machine (it is never overwritten).
@@ -87,9 +112,10 @@
     group: root
     mode: "0644"
 
-- name: Start RomM (and recreate it when its compose file changes)
+# A running container keeps the old password file open, so a new one needs a new container.
+- name: Start RomM (and recreate it when its compose file or sign-in password changes)
   ansible.builtin.command:
-    cmd: docker compose up -d
+    cmd: "docker compose up -d{{ ' --force-recreate romm' if romm_signin_password is changed else '' }}"
     chdir: "{{ romm_dir }}"
   register: romm_up
   changed_when: romm_up.stderr is search('Created|Recreated|Started')
