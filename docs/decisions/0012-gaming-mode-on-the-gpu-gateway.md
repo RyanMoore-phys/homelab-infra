@@ -67,6 +67,13 @@ every minute and pauses them if less than `gaming_gpu_memory_floor_mb` is free.
   container uses the host's network and ufw decides who reaches it: only the
   tailnet.
 * **RomM** on node1, on the games share, published over HTTPS by the gateway.
+  Since 2026-12-29 the owner's own Tailscale devices are signed in without a
+  password (owner's request). RomM's own no-login mode only reads, so it could
+  not take uploads. Instead a second web server inside RomM's container signs
+  a visitor in when `tailscale serve` names the owner. A tagged device has no
+  name there, the lab's own machines are refused, and only the gateway's root
+  may connect to RomM from the gateway, so the games container cannot pretend
+  (`homelab_guard`). Everyone else still gets RomM's login page.
 * **The Start/Stop buttons** are a small service on the gateway: its own
   unprivileged user, sandboxed by systemd, localhost only, published over
   HTTPS. It takes a token and only Grafana's two addresses as origins, and its

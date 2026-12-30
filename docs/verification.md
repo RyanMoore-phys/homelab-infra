@@ -495,3 +495,23 @@ Tested in containers against a stand-in for Slurm and the graphics card, then ap
 | The live buttons' service, over HTTPS | a wrong token; "pause" while gaming is off | 401; 409 with the reason |
 | Left out on purpose | the full dry run on node1 also showed ADR-0013 step 2b's `ip_nonlocal_bind` | not applied; it waits for that step |
 | A real game beside real runs | ten minutes on the TV | pending (the owner) |
+
+### Built: the game library opens without a password on the owner's devices (2026-12-29)
+
+Tested on a copy of RomM first, then applied the same day.
+
+| Control | Test | Result |
+|---|---|---|
+| The owner's device | the site over the tailnet, no password typed | signed in as `homelab`; the library opens; the live connection scans use is accepted |
+| An old, dead session cookie (copy) | the page asked with it | signed in again |
+| An upload (copy) | 200 MB through the page | same SHA-256 on disk; the page's scan completed |
+| No Tailscale login (the TV box), another person (copy) | the same request | 401, RomM's login page |
+| Another website using the owner's browser | a cross-site request, live | 401 |
+| The sign-in address asked directly | live | 404 |
+| A lab machine straight to the site | from skybot, with and without the owner's login forged | 401 both times |
+| The games user (uid 1500) on the gateway, straight to the site | live | connection refused by `homelab_guard` |
+| The gateway through its own published address | uid 0 and 1500, IPv4 and IPv6, with and without a forged login | 401 in all eight |
+| Applied (owner's yes) | the gateway, then `--tags library` on node1 | changed=4 and 6, 0 failed; a second dry run changed=0 on both |
+| Research undisturbed by the apply | the running job before and after | the same job running, same start time |
+| The runner's private inventory | checksums of the staged and the active copy | both equal to the new file. The active copy had missed the 24 December change (the gateway's new processors and memory): a deploy from GitHub before today would have put the old Slurm values back |
+| An upload through the live site; the TV box itself | the owner's own use | not tested |

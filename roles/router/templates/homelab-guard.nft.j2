@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (router role). Services that believe what `tailscale serve`
+# on this host says about a visitor (Tailscale-User-Login): RomM signs the owner's
+# devices in by it. So nothing but this host's root (tailscaled) may connect to
+# them from here: not the games container (user {{ gaming_uid | default(1500) }}), and not a tailnet device
+# coming through the subnet route, which arrives there with this host's address.
+#
+# A table of its own, like homelab_nat: loading it again gives the same result,
+# and removing it leaves ufw and Tailscale as they were.
+table ip homelab_guard
+delete table ip homelab_guard
+table ip homelab_guard {
+	chain output {
+		type filter hook output priority filter; policy accept;
+{% for service in router_published_only %}
+		meta skuid != 0 ip daddr {{ service.address }} tcp dport {{ service.port }} counter reject with tcp reset
+{% endfor %}
+	}
+	chain forward {
+		type filter hook forward priority filter - 1; policy accept;
+{% for service in router_published_only %}
+		iifname "tailscale0" ip daddr {{ service.address }} tcp dport {{ service.port }} counter reject with tcp reset
+{% endfor %}
+	}
+}
