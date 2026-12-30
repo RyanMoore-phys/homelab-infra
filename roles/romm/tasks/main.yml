@@ -12,6 +12,7 @@
     - {path: "{{ romm_dir }}", mode: "0750"}
     - {path: "{{ romm_dir }}/config", mode: "0755"}
     - {path: "{{ romm_dir }}/dump", mode: "0700"}
+    - {path: "{{ romm_dir }}/signin", mode: "0700"}
   register: romm_dirs
 
 # In check mode on a first run the folder does not exist yet.
@@ -29,6 +30,20 @@
     creates: "{{ romm_dir }}/secrets.env"
   no_log: true
   when: not (ansible_check_mode and romm_dirs is changed)
+
+# The password of the account the owner's devices are signed in with.
+- name: Make the sign-in account's password (once, on this machine)
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      login=$(printf 'homelab:%s' "$(openssl rand -hex 32)" | base64 -w0)
+      printf 'proxy_set_header Authorization "Basic %s";\n' "$login" > authorization.conf
+    chdir: "{{ romm_dir }}/signin"
+    creates: "{{ romm_dir }}/signin/authorization.conf"
+    executable: /bin/bash
+  no_log: true
+  when: romm_signin_users | length > 0 and not (ansible_check_mode and romm_dirs is changed)
 
 # The owner fills this in by hand on this machine (it is never overwritten).
 - name: Leave a place for the metadata providers' keys
@@ -55,6 +70,15 @@
     group: root
     mode: "0644"
 
+- name: Write the automatic sign-in for the owner's devices
+  ansible.builtin.template:
+    src: signin.conf.j2
+    dest: "{{ romm_dir }}/signin/signin.conf"
+    owner: root
+    group: root
+    mode: "0600"
+  when: romm_signin_users | length > 0
+
 - name: Write RomM's compose file
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -70,6 +94,18 @@
   register: romm_up
   changed_when: romm_up.stderr is search('Created|Recreated|Started')
   when: not ansible_check_mode
+
+# RomM needs about a minute to start; until then its database code cannot be used.
+- name: Make the sign-in account in RomM
+  ansible.builtin.command:
+    cmd: docker exec -i romm python3 -
+    stdin: "{{ lookup('file', 'signin-account.py') }}"
+  register: romm_signin_account
+  until: romm_signin_account.rc == 0
+  retries: 12
+  delay: 10
+  changed_when: "'unchanged' not in romm_signin_account.stdout"
+  when: romm_signin_users | length > 0 and not ansible_check_mode
 
 - name: Write the nightly database dump script
   ansible.builtin.template:

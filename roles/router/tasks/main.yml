@@ -75,6 +75,39 @@
     daemon_reload: true
   when: not ansible_check_mode or (router_nat_table is not changed and router_nat_unit is not changed)
 
+# Services that trust what `tailscale serve` says about a visitor (2026-12-29).
+- name: Keep those services to tailscale serve alone
+  when: router_published_only | length > 0
+  block:
+    - name: Write the rules as their own nftables table
+      ansible.builtin.template:
+        src: homelab-guard.nft.j2
+        dest: /etc/nftables.d/homelab-guard.nft
+        owner: root
+        group: root
+        mode: "0644"
+        validate: nft -c -f %s
+      register: router_guard_table
+      notify: Reload the guard rules
+
+    - name: Write the service that loads them at boot
+      ansible.builtin.template:
+        src: homelab-guard.service.j2
+        dest: /etc/systemd/system/homelab-guard.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: router_guard_unit
+
+    # In check mode neither file is written yet, so there is nothing to start.
+    - name: Load them now and at every boot
+      ansible.builtin.systemd_service:
+        name: homelab-guard
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode or (router_guard_table is not changed and router_guard_unit is not changed)
+
 - name: Remove the old NAT from ufw's before.rules (the block this role used to write)
   ansible.builtin.blockinfile:
     path: /etc/ufw/before.rules

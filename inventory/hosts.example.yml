@@ -39,6 +39,8 @@ all:
             - {https_port: 8444, target: "http://192.0.2.1:2586"}    # ntfy (alerts to the phone), on this host
             - {https_port: 8445, target: "http://192.0.2.12:8090"}   # RomM, the game library, on node1 (ADR-0012)
             - {https_port: 8446, target: "http://127.0.0.1:8781"}   # gaming Start/Stop buttons, on this host (ADR-0012)
+          router_published_only:        # only tailscale serve may reach these from this host
+            - {address: "{{ hostvars['node1'].lab_ip }}", port: 8090}   # RomM signs the owner in by it
           firewall_rules:
             - {port: "22", proto: tcp, from: "192.0.2.0/24", interface: eth1}
             - {port: "53", from: "192.0.2.0/24", interface: eth1}
@@ -189,7 +191,11 @@ all:
     games_library:
       # RomM, the game library (ADR-0012)
       hosts:
-        node1: {}
+        node1:
+          # Tailscale logins signed in without a password, and the lab machines' own
+          # tailnet addresses, which never are (empty lists: everyone logs in)
+          romm_signin_users: []
+          romm_signin_refused: []
     ai:
       # The machine with the GPU lends it to a local model (ADR-0014). Nothing is
       # published: devices reach it over SSH, and the server has no network.

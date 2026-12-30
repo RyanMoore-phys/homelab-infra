@@ -22,8 +22,16 @@ services:
       - {{ romm_games_share }}/library:/romm/library
       - {{ romm_games_share }}/romm/assets:/romm/assets
       - ./config:/romm/config
+{% if romm_signin_users %}
+      - ./signin/signin.conf:/etc/nginx/conf.d/homelab-signin.conf:ro
+      - ./signin/authorization.conf:/etc/nginx/homelab/authorization.conf:ro
+    labels:
+      # A changed file alone would not recreate the container; this line does.
+      homelab.signin: "{{ lookup('template', 'signin.conf.j2') | hash('sha256') }}"
+{% endif %}
     ports:
-      - "{{ romm_bind }}:{{ romm_port }}:8080"
+      # 8081: signs the owner's devices in (signin.conf). 8080: RomM itself.
+      - "{{ romm_bind }}:{{ romm_port }}:{{ 8081 if romm_signin_users else 8080 }}"
     depends_on:
       romm-db:
         condition: service_healthy

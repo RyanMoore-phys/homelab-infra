@@ -1,0 +1,97 @@
+# Managed by Ansible (romm role). RomM without typing a password (owner, 2026-12-29).
+#
+# A second web server inside RomM's own container, in front of the first. It
+# passes everything on unchanged. The one addition: the site begins by asking
+# "who am I?" (/api/users/me). When the answer is "nobody", and the question came
+# from one of the owner's devices, it signs in with an account made for this and
+# asks again. RomM then hands the browser its normal session, so its own checks
+# (roles, CSRF, live connections) all still apply.
+#
+# Whose device it is comes from Tailscale, not from the visitor: the gateway's
+# `tailscale serve` removes any Tailscale-User-Login a visitor sends and writes
+# the real one. A tagged device (a TV box) has none. That header can be trusted
+# only on connections from the gateway's own proxy: the router role lets nothing
+# else on the gateway open one (router_published_only).
+geo $remote_addr $from_gateway {
+    default 0;
+    {{ romm_signin_gateway }} 1;
+}
+# The lab's own machines never need the site. The games container shares the
+# gateway's network, so without this it would count as the owner's device.
+geo $http_x_forwarded_for $from_the_lab {
+    default 0;
+{% for address in romm_signin_refused %}
+    {{ address }} 1;
+{% endfor %}
+}
+map $http_tailscale_user_login $from_the_owner {
+    default 0;
+{% for login in romm_signin_users %}
+    "{{ login }}" 1;
+{% endfor %}
+}
+# Sec-Fetch-Site is written by the browser: another website cannot ask for a sign-in.
+map "$from_gateway$from_the_lab$from_the_owner:$http_sec_fetch_site" $may_sign_in {
+    default 0;
+    "101:same-origin" 1;
+}
+map $http_upgrade $signin_connection {
+    default upgrade;
+    "" "";
+}
+
+server {
+    listen 8081;
+    # RomM logs each request itself.
+    access_log off;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $signin_connection;
+    # Games are gigabytes: pass them straight through, both ways.
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_read_timeout 600s;
+    proxy_send_timeout 600s;
+    # The first sign-in may refuse, and that has a fallback of its own.
+    recursive_error_pages on;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location = /api/users/me {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_intercept_errors on;
+        error_page 401 = @signin;
+    }
+
+    location @signin {
+        auth_request /homelab-signin;
+        auth_request_set $new_session $upstream_cookie_romm_session;
+        error_page 401 403 500 = @login_page;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $http_host;
+        proxy_set_header Cookie "romm_session=$new_session";
+    }
+
+    # Anyone else, or a sign-in that failed: RomM's own answer, so its login page.
+    location @login_page {
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location = /homelab-signin {
+        internal;
+        if ($may_sign_in = 0) {
+            return 403;
+        }
+        proxy_pass http://127.0.0.1:8080/api/login;
+        proxy_method POST;
+        proxy_pass_request_body off;
+        proxy_set_header Host $http_host;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie "";
+        include /etc/nginx/homelab/authorization.conf;
+    }
+}

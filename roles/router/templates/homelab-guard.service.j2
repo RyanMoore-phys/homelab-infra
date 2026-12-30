@@ -1,0 +1,17 @@
+# Managed by Ansible (router role).
+# Loads only the lab's own nftables table. Ubuntu's nftables.service stays off:
+# its default configuration flushes every rule, Tailscale's and ufw's included.
+[Unit]
+Description=Keep services that trust tailscale serve to it alone (nftables table homelab_guard)
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/homelab-guard.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/homelab-guard.nft
+ExecStop=/usr/sbin/nft delete table ip homelab_guard
+
+[Install]
+WantedBy=multi-user.target

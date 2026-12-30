@@ -20,3 +20,13 @@ romm_web_workers: 2
 
 # The database is dumped nightly into a folder the backups include.
 romm_dump_calendar: "*-*-* 01:30:00"
+
+# No password for the owner's own devices (owner, 2026-12-29): the Tailscale
+# logins that are signed in by themselves (templates/signin.conf.j2). Empty: off,
+# everyone gets RomM's login page. Real logins only in the private inventory.
+romm_signin_users: []
+# The gateway's lab address: only its tailscale serve says who is visiting.
+romm_signin_gateway: "{{ hostvars[groups['router'][0]].lab_ip }}"
+# The lab machines' own tailnet addresses, never signed in (the games container
+# shares the gateway's). Private too.
+romm_signin_refused: []

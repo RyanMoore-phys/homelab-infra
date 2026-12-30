@@ -83,7 +83,14 @@ freeze the controls; while a game runs, nothing else takes input.
 ## Add games
 
 RomM, the library: `https://<gateway>.<tailnet>.ts.net:8445`.
-* The first visit creates RomM's admin account (the owner types the password).
+* **No password on the owner's devices** (2026-12-29): a device signed in to
+  Tailscale as the owner is signed in by itself, as RomM's `homelab` account.
+  Everything else gets RomM's login page: tagged devices (a TV box), other
+  people, and the lab's machines. If the login page appears on your own device,
+  check that Tailscale is on, then reload. How it works: `roles/romm/templates/signin.conf.j2`;
+  who: `romm_signin_users` in the private inventory.
+* The first visit ever creates RomM's admin account (the owner types the
+  password). A forgotten password can be changed under **Administration**.
 * Upload a game under its console. RomM and the games menu share the same
   folders (`/srv/games/library/roms/<console>/`, ES-DE's names).
 * A BIOS dumped from your own console goes under the console's **Firmware**

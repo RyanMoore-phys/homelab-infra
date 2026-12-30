@@ -72,8 +72,10 @@
   roles:
     - ai
 
+# Tagged so it can be applied alone (--tags library).
 - name: The game library
   hosts: games_library
+  tags: [library]
   roles:
     - romm
 

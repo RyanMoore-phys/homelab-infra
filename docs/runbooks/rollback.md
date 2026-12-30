@@ -68,6 +68,7 @@ Changes of 2026-12-01 ([ADR-0012](../decisions/0012-gaming-mode-on-the-gpu-gatew
 | SysRq keys off | `sudo rm /etc/sysctl.d/60-homelab-gaming.conf && sudo sysctl --system` |
 | The games share and its export | stop gaming mode and RomM; on the gateway and node1 `sudo umount /srv/games` and remove its line from `/etc/fstab`; remove the `games` entry from `nfs_exports`; then on the NFS server `sudo rm /etc/exports.d/games.exports && sudo exportfs -ra` (the role only adds: deploying without the entry leaves the share exported). The files stay in `/srv/games` |
 | RomM | `cd /srv/romm && sudo docker compose down` (`-v` also deletes its database); take node1 out of `games_library` |
+| RomM without a password (2026-12-29) | empty `romm_signin_users` and apply on node1 (RomM's login page is back); disable the `homelab` account under RomM's Administration; `sudo rm -r /srv/romm/signin`. The gateway's rule: empty `router_published_only`, then `sudo systemctl disable --now homelab-guard` (stopping it removes its table) and remove `/etc/nftables.d/homelab-guard.nft` and the unit |
 | Published ports 8445 (RomM) and 8446 (Start/Stop) | remove them from `router_tailscale_serve`, then on the gateway `sudo tailscale serve --https=8445 off` and `--https=8446 off` (the role only adds) |
 | The Gaming dashboard | delete `homelab-gaming.json` from the dashboards folder on node1 |
 | The GamingLeftJobsSuspended alert | remove the rule and its tests, then deploy the monitoring host |
