@@ -89,8 +89,10 @@ RomM, the library: `https://<gateway>.<tailnet>.ts.net:8445`.
   people, and the lab's machines. If the login page appears on your own device,
   check that Tailscale is on, then reload. How it works: `roles/romm/templates/signin.conf.j2`;
   who: `romm_signin_users` in the private inventory.
-* The first visit ever creates RomM's admin account (the owner types the
-  password). A forgotten password can be changed under **Administration**.
+* A device that is not signed in by itself needs an account with a password:
+  make one, or change a forgotten password, under **Administration** on your own
+  device. On a new install RomM no longer asks for a first account, because the
+  `homelab` one already exists.
 * Upload a game under its console. RomM and the games menu share the same
   folders (`/srv/games/library/roms/<console>/`, ES-DE's names).
 * A BIOS dumped from your own console goes under the console's **Firmware**

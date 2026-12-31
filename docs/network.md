@@ -117,7 +117,7 @@ of the gateway's Slurm ports was measured from every node (TCP connect).
 | node0 | 25575/tcp | Minecraft RCON (plaintext, wildcard listener on 2026-12-03) | yes (gateway tested) | unverified | unverified |
 | node0 | 6817/tcp | slurmctld | yes | via gateway | no |
 | node1 | 3000, 8080/tcp | Grafana, wiki (lab address) | yes | via gateway | no |
-| node1 | 8090/tcp | RomM (lab address; its database is not published). From the gateway only `tailscale serve` may connect (table `homelab_guard`) | yes (login page) | only as port 8445 | no |
+| node1 | 8090/tcp | RomM (its address on the encrypted lab network, `wg-lab`; its database is not published). From the gateway only `tailscale serve` may connect (table `homelab_guard`) | yes (login page) | only as port 8445 | no |
 | node1 | 9090/tcp | Prometheus | **localhost only** | no | no |
 | node1 | 9093/tcp | Alertmanager | **not published** (the monitoring Compose network only) | no | no |
 | node1, node2 | 8000/tcp | restic rest-server (append-only; each machine's login reaches only its own repository) | yes (lab address only) | via gateway | no |

@@ -73,7 +73,10 @@ every minute and pauses them if less than `gaming_gpu_memory_floor_mb` is free.
   a visitor in when `tailscale serve` names the owner. A tagged device has no
   name there, the lab's own machines are refused, and only the gateway's root
   may connect to RomM from the gateway, so the games container cannot pretend
-  (`homelab_guard`). Everyone else still gets RomM's login page.
+  (`homelab_guard`). The two machines talk over the lab's WireGuard network
+  (ADR-0013): the first version trusted the gateway's address on the shared
+  house wire, which any device there can claim (review, the same day). Everyone
+  else still gets RomM's login page.
 * **The Start/Stop buttons** are a small service on the gateway: its own
   unprivileged user, sandboxed by systemd, localhost only, published over
   HTTPS. It takes a token and only Grafana's two addresses as origins, and its

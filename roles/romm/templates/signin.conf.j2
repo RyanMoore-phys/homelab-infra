@@ -10,8 +10,11 @@
 # Whose device it is comes from Tailscale, not from the visitor: the gateway's
 # `tailscale serve` removes any Tailscale-User-Login a visitor sends and writes
 # the real one. A tagged device (a TV box) has none. That header can be trusted
-# only on connections from the gateway's own proxy: the router role lets nothing
-# else on the gateway open one (router_published_only).
+# only on connections from the gateway's own proxy. Two things make sure of that:
+# the address below is the gateway's on the lab's encrypted network, usable only
+# with its WireGuard key (on the wire shared with the house any device can claim
+# any address, ADR-0013); and the router role lets nothing else on the gateway
+# open such a connection (router_published_only).
 geo $remote_addr $from_gateway {
     default 0;
     {{ romm_signin_gateway }} 1;
@@ -20,6 +23,8 @@ geo $remote_addr $from_gateway {
 # gateway's network, so without this it would count as the owner's device.
 geo $http_x_forwarded_for $from_the_lab {
     default 0;
+    # What nginx reads when the visitor's address is missing or is not one address.
+    255.255.255.255 1;
 {% for address in romm_signin_refused %}
     {{ address }} 1;
 {% endfor %}
@@ -49,6 +54,8 @@ server {
     proxy_set_header Host $http_host;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $signin_connection;
+    # So that RomM's log names who connected, whatever a visitor claims.
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     # Games are gigabytes: pass them straight through, both ways.
     proxy_request_buffering off;
     proxy_buffering off;
@@ -73,6 +80,7 @@ server {
         error_page 401 403 500 = @login_page;
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Cookie "romm_session=$new_session";
     }
 
@@ -90,6 +98,7 @@ server {
         proxy_method POST;
         proxy_pass_request_body off;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Content-Length "";
         proxy_set_header Cookie "";
         include /etc/nginx/homelab/authorization.conf;

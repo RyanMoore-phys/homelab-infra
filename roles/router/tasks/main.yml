@@ -99,6 +99,15 @@
         mode: "0644"
       register: router_guard_unit
 
+    # The service stays "active" even if something flushed the table.
+    - name: See whether the rules are loaded
+      ansible.builtin.command: nft list table ip homelab_guard
+      register: router_guard_loaded
+      changed_when: router_guard_loaded.rc != 0
+      failed_when: false
+      check_mode: false
+      notify: Reload the guard rules
+
     # In check mode neither file is written yet, so there is nothing to start.
     - name: Load them now and at every boot
       ansible.builtin.systemd_service:

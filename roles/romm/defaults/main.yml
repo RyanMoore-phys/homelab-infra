@@ -9,9 +9,9 @@ romm_games_share: /srv/games
 romm_image: rommapp/romm:5.4.1@sha256:8677fb7b81b1d3db20b849e989a1dadc2a11159e51eb34a2acdcb01102274edf
 romm_db_image: mariadb:11.8.10@sha256:73c35e8483b56390cc98f8d6d9840244bd03c929aea7109490641b9389a18088
 
-# Bound to this machine's lab address only; the gateway publishes it to the
-# tailnet over HTTPS (ADR-0003).
-romm_bind: "{{ lab_ip }}"
+# Bound to this machine's address on the lab's encrypted network only (ADR-0013);
+# the gateway publishes it to the tailnet over HTTPS (ADR-0003).
+romm_bind: "{{ mesh_ip }}"
 romm_port: 8090
 
 # This machine has four threads and other services: keep RomM's share small.
@@ -25,8 +25,10 @@ romm_dump_calendar: "*-*-* 01:30:00"
 # logins that are signed in by themselves (templates/signin.conf.j2). Empty: off,
 # everyone gets RomM's login page. Real logins only in the private inventory.
 romm_signin_users: []
-# The gateway's lab address: only its tailscale serve says who is visiting.
-romm_signin_gateway: "{{ hostvars[groups['router'][0]].lab_ip }}"
+# Only the gateway's tailscale serve says who is visiting. Its address on the
+# encrypted network, never the one on the shared wire: that one can be faked.
+romm_signin_gateway: "{{ hostvars[groups['router'][0]].mesh_ip }}"
 # The lab machines' own tailnet addresses, never signed in (the games container
-# shares the gateway's). Private too.
+# shares the gateway's). Private too. A machine that joins the tailnet again gets
+# new addresses: change them here.
 romm_signin_refused: []

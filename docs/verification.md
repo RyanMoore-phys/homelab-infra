@@ -515,3 +515,23 @@ Tested on a copy of RomM first, then applied the same day.
 | Research undisturbed by the apply | the running job before and after | the same job running, same start time |
 | The runner's private inventory | checksums of the staged and the active copy | both equal to the new file. The active copy had missed the 24 December change (the gateway's new processors and memory): a deploy from GitHub before today would have put the old Slurm values back |
 | An upload through the live site; the TV box itself | the owner's own use | not tested |
+
+### Fixed: the sign-in trusted an address that can be faked (review, 2026-12-29)
+
+The first version trusted the gateway's address on the wire shared with the house, where any device can claim
+any address (ADR-0013). The tests above tried other machines only from their own addresses, so they missed it.
+
+| Control | Test | Result |
+|---|---|---|
+| The hole (throwaway network, the live sign-in file, a stand-in for RomM) | a device claims the gateway's address by ARP and names the owner | signed in, 3 of 3 |
+| The fix (same network) | the same device claims the gateway's encrypted address, and its wire address | no answer; 401 |
+| Who gets in over the encrypted link (same network) | the owner over IPv4 and IPv6; a lab machine; no visitor address; two of them; no login; another person | 200, 200; 401 for the other five |
+| Signs of misuse while it was live (about an hour) | RomM's log | three sign-ins, all with tailnet addresses; no proof, a visitor could have forged that address |
+| Applied (owner's yes) | the gateway, then node1 | changed=3 and 4, 0 failed; a second dry run changed=0 on both |
+| The owner's device, live | port 8445 | signed in, one session cookie, the library opens, live connection accepted |
+| The house network, live | RomM at node1's address on the shared wire, from the laptop and from skybot | connection refused |
+| A tailnet device around the front door, live | the encrypted address through the subnet route, the owner's name forged | refused by `homelab_guard` (its counter moved) |
+| A lab machine, live | the encrypted address, the owner's name forged | 401 |
+| The games user on the gateway, live | the encrypted address; port 8445; both forged | refused; 401 |
+| Research undisturbed by the apply | the jobs before and after | the same four running, same start times |
+| Not tested | node1's restart (RomM starting before the encrypted network is up); changing the sign-in password | pending |
